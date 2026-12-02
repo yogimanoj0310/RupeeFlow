@@ -637,8 +637,9 @@
 </dialog>
 
 <dialog id="csv-dlg" aria-labelledby="csv-title">
- <h1 id="csv-title" class="dlg-title">Import expenses from CSV</h1>
+ <h1 id="csv-title" class="dlg-title">Import PhonePe or bank CSV</h1>
  <form id="csv-form" novalidate>
+  <p class="mute csv-help">Debits are imported as expenses and credits as received money. Review the detected columns and preview before importing. Failed, pending, reversed, or incomplete transactions are skipped.</p>
   <div class="field">
    <label for="csv-file">Choose CSV file</label>
    <input id="csv-file" type="file" accept=".csv,text/csv">
@@ -646,16 +647,21 @@
   <div id="csv-map-wrap" hidden>
    <div class="two-fields">
     <div class="field"><label for="map-date">Date column</label><select id="map-date"></select></div>
-    <div class="field"><label for="map-amt">Amount column</label><select id="map-amt"></select></div>
+    <div class="field"><label for="map-amt">Amount / debit column</label><select id="map-amt"></select></div>
+    <div class="field"><label for="map-credit">Credit / deposit column</label><select id="map-credit"></select></div>
+    <div class="field"><label for="map-direction">Transaction type (Dr / Cr)</label><select id="map-direction"></select></div>
+    <div class="field"><label for="map-status">Transaction status</label><select id="map-status"></select></div>
     <div class="field"><label for="map-cat">Category column</label><select id="map-cat"></select></div>
     <div class="field"><label for="map-mode">Payment mode</label><select id="map-mode"></select></div>
+    <div class="field"><label for="map-note">Description / narration</label><select id="map-note"></select></div>
+    <div class="field"><label for="map-party">Payer / counterparty</label><select id="map-party"></select></div>
+    <div class="field"><label for="map-source">Source / channel</label><select id="map-source"></select></div>
    </div>
-   <div class="field"><label for="map-note">Note column</label><select id="map-note"></select></div>
    <div id="csv-preview" class="csv-preview"></div>
   </div>
   <div class="row">
    <button type="button" class="btn ghost" id="csv-cx">Cancel</button>
-   <button type="submit" class="btn" id="csv-sv" disabled>Import rows</button>
+   <button type="submit" class="btn" id="csv-sv" disabled>Import transactions</button>
   </div>
  </form>
 </dialog>

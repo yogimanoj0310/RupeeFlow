@@ -984,24 +984,36 @@ export async function deleteRecurringRule(userId, ruleId) {
   persistCurrentCache(userId);
 }
 
-/** Bulk import mapped CSV expense rows. */
-export async function importCsvExpenses(userId, mappedRows) {
+/** Bulk import mapped CSV expenses and received-income rows. */
+export async function importCsvTransactions(userId, mappedRows) {
   const s = getState();
   const catMap = Object.fromEntries(s.categories.map((c) => [c.name.toLowerCase(), c]));
   const fallbackCat = s.categories.find((c) => c.name === 'Other') || s.categories[0];
-  let imported = 0;
+  const imported = { expenses: 0, incomes: 0 };
 
   for (const row of mappedRows) {
     if (!(row.amt > 0)) continue;
-    const catObj = catMap[String(row.cat || '').trim().toLowerCase()] || fallbackCat;
-    await addExpense(userId, {
-      amt: row.amt,
-      cat: catObj?.name || 'Other',
-      note: row.note || 'CSV import',
-      payment_mode: row.payment_mode || 'UPI',
-      t: row.t || Date.now()
-    });
-    imported++;
+    if (row.kind === 'income') {
+      await addIncome(userId, {
+        amt: row.amt,
+        payer: row.payer || row.note || 'Unknown',
+        source: row.source || 'Bank statement',
+        payment_mode: row.payment_mode || 'UPI',
+        note: row.note || 'CSV import',
+        t: row.t || Date.now()
+      });
+      imported.incomes++;
+    } else {
+      const catObj = catMap[String(row.cat || '').trim().toLowerCase()] || fallbackCat;
+      await addExpense(userId, {
+        amt: row.amt,
+        cat: catObj?.name || 'Other',
+        note: row.note || 'CSV import',
+        payment_mode: row.payment_mode || 'UPI',
+        t: row.t || Date.now()
+      });
+      imported.expenses++;
+    }
   }
   return imported;
 }

@@ -10,7 +10,7 @@ import {
   deleteIncome,
   deleteRecurringRule,
   flushQueue,
-  importCsvExpenses,
+  importCsvTransactions,
   importLegacyData,
   loadUserData,
   renamePaymentMode,
@@ -34,9 +34,14 @@ import {
 import {
   buildExpensesCsv,
   clearLegacyData,
+  esc,
+  findCsvHeaderRowIndex,
   fromDateInputValue,
+  inferCsvMapping,
+  inr,
   getPaymentModes,
   getState,
+  mapCsvStatementRows,
   parseCsvText,
   parseReceivedSms,
   parseTransactionSms,
@@ -217,6 +222,7 @@ let activeUserId = null;
 let authLoadVersion = 0;
 let deferredInstallPrompt = null;
 let csvRowsCache = [];
+let csvSourceCache = 'Bank statement';
 
 async function handleAuthenticatedUser(user) {
   if (!user) {
@@ -1025,11 +1031,59 @@ $('exp').onclick = () => {
 };
 
 // CSV Import with column mapping
+const csvMapFields = {
+  date: 'map-date',
+  amount: 'map-amt',
+  credit: 'map-credit',
+  direction: 'map-direction',
+  status: 'map-status',
+  category: 'map-cat',
+  paymentMode: 'map-mode',
+  note: 'map-note',
+  party: 'map-party',
+  source: 'map-source'
+};
+
+function getCsvMapping() {
+  return Object.fromEntries(
+    Object.entries(csvMapFields).map(([field, id]) => [field, Number($(id).value)])
+  );
+}
+
+function refreshCsvPreview() {
+  const mapping = getCsvMapping();
+  const result = mapCsvStatementRows(csvRowsCache, mapping, csvSourceCache);
+  const canImport = (mapping.amount >= 0 || mapping.credit >= 0) && result.transactions.length > 0;
+  const samples = result.transactions.slice(0, 4).map((transaction) => {
+    const date = new Date(transaction.t).toLocaleDateString('en-IN');
+    const label = transaction.kind === 'income'
+      ? `Received from ${transaction.payer}`
+      : transaction.note || 'Expense';
+    return `${date} — ${esc(label)}: ${inr(transaction.amt)}`;
+  });
+  const skipped = result.skippedRows
+    ? `<br>Skipped ${result.skippedRows} row${result.skippedRows === 1 ? '' : 's'} with missing/invalid data or unsuccessful status.`
+    : '';
+
+  $('csv-preview').innerHTML =
+    `<b>Preview:</b> ${result.expenseCount} expense${result.expenseCount === 1 ? '' : 's'} and ` +
+    `${result.incomeCount} received transaction${result.incomeCount === 1 ? '' : 's'} detected.` +
+    `${skipped}<br><br><b>Sample rows:</b><br>${samples.join('<br>') || 'No importable rows. Check the column selections.'}`;
+  $('csv-sv').disabled = !canImport;
+  $('csv-sv').textContent = canImport ? `Import ${result.transactions.length} transaction${result.transactions.length === 1 ? '' : 's'}` : 'Import transactions';
+}
+
+Object.values(csvMapFields).forEach((id) => {
+  $(id).addEventListener('change', refreshCsvPreview);
+});
+
 $('imp-csv-btn').onclick = () => {
   csvRowsCache = [];
+  csvSourceCache = 'Bank statement';
   $('csv-file').value = '';
   $('csv-map-wrap').hidden = true;
   $('csv-sv').disabled = true;
+  $('csv-sv').textContent = 'Import transactions';
   $('csv-preview').innerHTML = '';
   $('csv-dlg').showModal();
 };
@@ -1038,75 +1092,66 @@ $('csv-cx').onclick = () => $('csv-dlg').close();
 $('csv-file').onchange = async (e) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  const text = await file.text();
+  csvRowsCache = [];
+  $('csv-map-wrap').hidden = true;
+  $('csv-sv').disabled = true;
+  let text;
+  try {
+    text = await file.text();
+  } catch (err) {
+    showToast(err.message || 'Could not read the CSV file.');
+    return;
+  }
   const rows = parseCsvText(text);
-  if (rows.length < 2) {
+  const headerIndex = findCsvHeaderRowIndex(rows);
+  if (headerIndex < 0) {
+    showToast('Could not detect the CSV header. Include date and amount, debit, or credit columns.');
+    return;
+  }
+  csvRowsCache = rows.slice(headerIndex);
+  if (csvRowsCache.length < 2) {
+    csvRowsCache = [];
     showToast('CSV needs a header row and at least 1 data row.');
     return;
   }
-  csvRowsCache = rows;
-  const headers = rows[0];
+  csvSourceCache = file.name.toLowerCase().includes('phonepe') ? 'PhonePe' : 'Bank statement';
+  const headers = csvRowsCache[0];
   const opts = headers.map((h, i) => `<option value="${i}">${esc(h || `Col ${i + 1}`)}</option>`).join('');
-  const optNone = `<option value="-1">(None)</option>${opts}`;
+  const options = `<option value="-1">(Not mapped)</option>${opts}`;
+  const inferred = inferCsvMapping(headers);
 
-  $('map-date').innerHTML = optNone;
-  $('map-amt').innerHTML = opts;
-  $('map-cat').innerHTML = optNone;
-  $('map-mode').innerHTML = optNone;
-  $('map-note').innerHTML = optNone;
-
-  headers.forEach((h, i) => {
-    const l = h.toLowerCase();
-    if (l.includes('date') || l.includes('time')) $('map-date').value = String(i);
-    if (l.includes('amt') || l.includes('amount') || l.includes('debit') || l.includes('price')) $('map-amt').value = String(i);
-    if (l.includes('cat')) $('map-cat').value = String(i);
-    if (l.includes('mode') || l.includes('payment') || l.includes('method')) $('map-mode').value = String(i);
-    if (l.includes('note') || l.includes('desc') || l.includes('merchant') || l.includes('narration')) $('map-note').value = String(i);
+  Object.entries(csvMapFields).forEach(([field, id]) => {
+    $(id).innerHTML = options;
+    $(id).value = String(inferred[field]);
   });
 
-  $('csv-preview').innerHTML =
-    '<b>Preview (first 3 rows):</b><br>' +
-    rows
-      .slice(1, 4)
-      .map((r) => esc(r.join(' | ')))
-      .join('<br>');
   $('csv-map-wrap').hidden = false;
-  $('csv-sv').disabled = false;
+  refreshCsvPreview();
 };
 
 $('csv-form').onsubmit = async (e) => {
   e.preventDefault();
   const user = getState().user;
   if (!user || csvRowsCache.length < 2) return;
-
-  const dIdx = +$('map-date').value;
-  const aIdx = +$('map-amt').value;
-  const cIdx = +$('map-cat').value;
-  const mIdx = +$('map-mode').value;
-  const nIdx = +$('map-note').value;
-
-  const mapped = csvRowsCache.slice(1).map((r) => {
-    const rawAmt = String(r[aIdx] || '').replace(/[^\d.]/g, '');
-    const amt = parseFloat(rawAmt);
-    const parsedDate = dIdx >= 0 && r[dIdx] ? Date.parse(r[dIdx]) : NaN;
-    return {
-      amt,
-      cat: cIdx >= 0 ? r[cIdx] : 'Other',
-      payment_mode: mIdx >= 0 && r[mIdx] ? r[mIdx] : 'UPI',
-      note: nIdx >= 0 ? r[nIdx] : '',
-      t: Number.isFinite(parsedDate) ? parsedDate : Date.now()
-    };
-  });
+  const parsed = mapCsvStatementRows(csvRowsCache, getCsvMapping(), csvSourceCache);
+  if (!parsed.transactions.length) {
+    showToast('No valid transactions found. Check the selected amount and date columns.');
+    return;
+  }
 
   $('csv-sv').disabled = true;
   try {
-    const countImported = await importCsvExpenses(user.uid, mapped);
+    const imported = await importCsvTransactions(user.uid, parsed.transactions);
     $('csv-dlg').close();
-    showToast(`Imported ${countImported} expenses from CSV.`);
+    const summary = `Imported ${imported.expenses} expenses and ${imported.incomes} received transactions.`;
+    const skipped = parsed.skippedRows
+      ? ` Skipped ${parsed.skippedRows} rows with invalid data or unsuccessful status.`
+      : '';
+    showToast(`${summary}${skipped}`);
   } catch (err) {
-    showToast(err.message || 'CSV import failed.');
+    showToast(err.message || 'CSV statement import failed.');
   } finally {
-    $('csv-sv').disabled = false;
+    refreshCsvPreview();
   }
 };
 

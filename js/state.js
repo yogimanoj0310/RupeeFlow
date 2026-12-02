@@ -223,6 +223,7 @@ export function parseCsvText(text) {
   let field = '';
   let inQuotes = false;
   const clean = text.replace(/^\uFEFF/, '');
+  const delimiter = detectCsvDelimiter(clean);
 
   for (let i = 0; i < clean.length; i++) {
     const ch = clean[i];
@@ -237,7 +238,7 @@ export function parseCsvText(text) {
       }
     } else if (ch === '"') {
       inQuotes = true;
-    } else if (ch === ',') {
+    } else if (ch === delimiter) {
       row.push(field.trim());
       field = '';
     } else if (ch === '\n' || ch === '\r') {
@@ -255,6 +256,267 @@ export function parseCsvText(text) {
     if (row.some((c) => c !== '')) rows.push(row);
   }
   return rows;
+}
+
+function detectCsvDelimiter(text) {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim()).slice(0, 12);
+  const counts = [0, 0, 0];
+  const delimiters = [',', ';', '\t'];
+
+  for (const line of lines) {
+    let inQuotes = false;
+    const lineCounts = [0, 0, 0];
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"' && line[i + 1] === '"' && inQuotes) {
+        i++;
+      } else if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (!inQuotes) {
+        const index = delimiters.indexOf(ch);
+        if (index >= 0) lineCounts[index]++;
+      }
+    }
+    lineCounts.forEach((count, index) => {
+      counts[index] = Math.max(counts[index], count);
+    });
+  }
+
+  const best = Math.max(...counts);
+  return best ? delimiters[counts.indexOf(best)] : ',';
+}
+
+const CSV_HEADER_ALIASES = {
+  date: ['transactiondatetime', 'txndatetime', 'transactiondate', 'txndate', 'trandate', 'postingdate', 'dateposted', 'date', 'valuedate', 'datetime', 'timestamp', 'dateandtime'],
+  debit: ['debitamount', 'debitamountinr', 'debitamountrs', 'debitamt', 'debitamtinr', 'debitamtrs', 'amountdebited', 'withdrawalamount', 'withdrawalamountinr', 'withdrawalamt', 'withdrawalamtinr', 'withdrawal', 'withdrawals', 'dramount', 'dramt', 'amountdr', 'debit', 'debits', 'outflow', 'outgoingamount', 'paidamount', 'spentamount'],
+  credit: ['creditamount', 'creditamountinr', 'creditamountrs', 'creditamt', 'creditamtinr', 'creditamtrs', 'amountcredited', 'depositamount', 'depositamountinr', 'depositamt', 'depositamtinr', 'deposit', 'deposits', 'cramount', 'cramt', 'amountcr', 'credit', 'credits', 'inflow', 'incomingamount'],
+  amount: ['transactionamount', 'transactionamountinr', 'transactionamountinrs', 'txnamount', 'txnamountinr', 'amountinrupees', 'amountinr', 'amountinrs', 'amountrs', 'amount', 'transactionvalue', 'value'],
+  direction: ['drcr', 'crdr', 'debitcredit', 'creditdebit', 'transactiondirection', 'direction', 'entrytype', 'transactionflow', 'flow', 'transactiontype', 'txntype', 'type'],
+  status: ['transactionstatus', 'txnstatus', 'paymentstatus', 'status', 'result'],
+  category: ['expensecategory', 'transactioncategory', 'category'],
+  paymentMode: ['paymentmode', 'transactionmode', 'txnmode', 'paymentmethod', 'method', 'mode'],
+  note: ['transactiondetails', 'transactiondescription', 'transactionremarks', 'narration', 'particulars', 'description', 'remarks', 'details', 'merchantname', 'merchant', 'purpose', 'reference', 'notes'],
+  party: ['counterpartyname', 'counterparty', 'receivedfrom', 'paidby', 'remitter', 'beneficiaryname', 'beneficiary', 'sendername', 'sender', 'payername', 'payer', 'payee', 'merchantname', 'merchant', 'from', 'to'],
+  source: ['source', 'channel', 'wallet', 'bankname', 'bank', 'appname', 'app']
+};
+
+function normalizeCsvHeader(value) {
+  return String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function findCsvHeader(headers, aliases) {
+  const normalized = headers.map(normalizeCsvHeader);
+  for (const alias of aliases) {
+    const index = normalized.findIndex((header) => header === alias);
+    if (index >= 0) return index;
+  }
+  return -1;
+}
+
+/** Locate a statement's header row when the file starts with account metadata. */
+export function findCsvHeaderRowIndex(rows) {
+  const searchLimit = Math.min(rows.length, 12);
+  let bestIndex = -1;
+  let bestScore = 0;
+
+  for (let index = 0; index < searchLimit; index++) {
+    const headers = rows[index];
+    const hasDate = findCsvHeader(headers, CSV_HEADER_ALIASES.date) >= 0;
+    const hasAmount = findCsvHeader(headers, CSV_HEADER_ALIASES.debit) >= 0 ||
+      findCsvHeader(headers, CSV_HEADER_ALIASES.amount) >= 0 ||
+      findCsvHeader(headers, CSV_HEADER_ALIASES.credit) >= 0;
+    if (!hasDate || !hasAmount) continue;
+
+    const score = 2 +
+      (findCsvHeader(headers, CSV_HEADER_ALIASES.note) >= 0 ? 1 : 0) +
+      (findCsvHeader(headers, CSV_HEADER_ALIASES.direction) >= 0 ? 1 : 0) +
+      (findCsvHeader(headers, CSV_HEADER_ALIASES.status) >= 0 ? 1 : 0);
+    if (score > bestScore) {
+      bestIndex = index;
+      bestScore = score;
+    }
+  }
+
+  return bestIndex;
+}
+
+function csvHeaderSide(header) {
+  const normalized = normalizeCsvHeader(header);
+  if (CSV_HEADER_ALIASES.debit.includes(normalized)) return 'debit';
+  if (CSV_HEADER_ALIASES.credit.includes(normalized)) return 'credit';
+  if (normalized.startsWith('debitamount') || normalized.startsWith('withdrawalamount')) return 'debit';
+  if (normalized.startsWith('creditamount') || normalized.startsWith('depositamount')) return 'credit';
+  return '';
+}
+
+/** Suggest columns for common bank, PhonePe, and exported RUPEEFLOW CSV files. */
+export function inferCsvMapping(headers) {
+  const debit = findCsvHeader(headers, CSV_HEADER_ALIASES.debit);
+  const credit = findCsvHeader(headers, CSV_HEADER_ALIASES.credit);
+  const amount = debit >= 0 ? debit : findCsvHeader(headers, CSV_HEADER_ALIASES.amount);
+
+  return {
+    date: findCsvHeader(headers, CSV_HEADER_ALIASES.date),
+    amount,
+    credit: credit === amount ? -1 : credit,
+    direction: findCsvHeader(headers, CSV_HEADER_ALIASES.direction),
+    status: findCsvHeader(headers, CSV_HEADER_ALIASES.status),
+    category: findCsvHeader(headers, CSV_HEADER_ALIASES.category),
+    paymentMode: findCsvHeader(headers, CSV_HEADER_ALIASES.paymentMode),
+    note: findCsvHeader(headers, CSV_HEADER_ALIASES.note),
+    party: findCsvHeader(headers, CSV_HEADER_ALIASES.party),
+    source: findCsvHeader(headers, CSV_HEADER_ALIASES.source)
+  };
+}
+
+function parseCsvAmount(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return { amount: 0, negative: false };
+  const negative = /^\(.*\)$/.test(raw) || /^[-−]/.test(raw) || /[-−]$/.test(raw);
+  const numeric = Number(raw.replace(/[^\d.]/g, ''));
+  return {
+    amount: Number.isFinite(numeric) ? numeric : 0,
+    negative
+  };
+}
+
+function parseCsvDate(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+
+  const dmy = raw.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:[,\s].*)?$/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    const shortYear = Number(dmy[3]);
+    const year = dmy[3].length === 2 ? (shortYear >= 70 ? 1900 + shortYear : 2000 + shortYear) : shortYear;
+    const date = new Date(year, month - 1, day, 12);
+    if (date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day) return date.getTime();
+  }
+
+  const parsed = Date.parse(raw);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function classifyCsvDirection(value) {
+  const normalized = ` ${String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+  if (/\b(cr|credit|credited|deposit|deposited|received|incoming|inflow|refund|cashback)\b/.test(normalized)) return 'income';
+  if (/\b(dr|debit|debited|withdrawal|withdrawn|paid|sent|purchase|expense|outgoing|outflow)\b/.test(normalized)) return 'expense';
+  return '';
+}
+
+function isUnsuccessfulCsvStatus(value) {
+  return /\b(failed|declined|cancelled|canceled|rejected|pending|processing|initiated|queued|in progress|unsuccessful|reversed|void|expired)\b/i.test(String(value || ''));
+}
+
+function inferPaymentMode(value) {
+  const text = String(value || '').toLowerCase();
+  if (/\b(upi|phonepe|gpay|google pay|paytm)\b/.test(text)) return 'UPI';
+  if (/\b(card|pos|visa|mastercard|rupay)\b/.test(text)) return 'Card';
+  if (/\b(neft|rtgs|imps|net ?banking|internet banking)\b/.test(text)) return 'Net banking';
+  if (/\bcash\b/.test(text)) return 'Cash';
+  return 'UPI';
+}
+
+function mapCsvPaymentMode(value, fallbackText) {
+  const raw = String(value || '').trim();
+  if (!raw) return inferPaymentMode(fallbackText);
+  const normalized = raw.toLowerCase();
+  if (/\b(upi|phonepe|gpay|google pay|paytm)\b/.test(normalized)) return 'UPI';
+  if (/\b(card|pos|visa|mastercard|rupay)\b/.test(normalized)) return 'Card';
+  if (/\b(neft|rtgs|imps|net ?banking|internet banking)\b/.test(normalized)) return 'Net banking';
+  if (/\bcash\b/.test(normalized)) return 'Cash';
+  return raw;
+}
+
+/** Convert statement rows into validated expense and received-income transactions. */
+export function mapCsvStatementRows(rows, mapping, defaultSource = 'Bank statement') {
+  const headers = rows[0] || [];
+  const getIndex = (key) => {
+    const index = Number(mapping[key]);
+    return Number.isInteger(index) && index >= 0 && index < headers.length ? index : -1;
+  };
+  const indexes = {
+    date: getIndex('date'),
+    amount: getIndex('amount'),
+    credit: getIndex('credit'),
+    direction: getIndex('direction'),
+    status: getIndex('status'),
+    category: getIndex('category'),
+    paymentMode: getIndex('paymentMode'),
+    note: getIndex('note'),
+    party: getIndex('party'),
+    source: getIndex('source')
+  };
+  const amountSide = csvHeaderSide(headers[indexes.amount]);
+  const transactions = [];
+  let skippedRows = 0;
+  const defaultTimestamp = Date.now();
+
+  for (const row of rows.slice(1)) {
+    if (indexes.status >= 0 && isUnsuccessfulCsvStatus(row[indexes.status])) {
+      skippedRows++;
+      continue;
+    }
+
+    const timestamp = indexes.date >= 0 ? parseCsvDate(row[indexes.date]) : defaultTimestamp;
+    if (timestamp === null) {
+      skippedRows++;
+      continue;
+    }
+
+    const amountValue = indexes.amount >= 0 ? parseCsvAmount(row[indexes.amount]) : { amount: 0, negative: false };
+    const creditValue = indexes.credit >= 0 && indexes.credit !== indexes.amount
+      ? parseCsvAmount(row[indexes.credit])
+      : { amount: 0, negative: false };
+    const direction = classifyCsvDirection(indexes.direction >= 0 ? row[indexes.direction] : '') ||
+      classifyCsvDirection(indexes.amount >= 0 ? row[indexes.amount] : '');
+    const note = indexes.note >= 0 ? String(row[indexes.note] || '').trim() : '';
+    const party = indexes.party >= 0 ? String(row[indexes.party] || '').trim() : '';
+    const source = (indexes.source >= 0 ? String(row[indexes.source] || '').trim() : '') || defaultSource;
+    const paymentMode = mapCsvPaymentMode(
+      indexes.paymentMode >= 0 ? row[indexes.paymentMode] : '',
+      `${note} ${source}`
+    );
+    const common = {
+      cat: indexes.category >= 0 ? (String(row[indexes.category] || '').trim() || 'Other') : 'Other',
+      payment_mode: paymentMode,
+      note,
+      payer: party || note || 'Unknown',
+      source,
+      t: timestamp
+    };
+    let importedRow = false;
+
+    const addTransaction = (kind, value) => {
+      if (!(value.amount > 0)) return;
+      transactions.push({ ...common, kind, amt: value.amount });
+      importedRow = true;
+    };
+
+    if (indexes.credit >= 0 && indexes.credit !== indexes.amount && creditValue.amount > 0) {
+      if (amountSide === 'debit' || (direction === 'expense' && amountSide !== 'credit')) {
+        addTransaction('expense', amountValue);
+      }
+      addTransaction('income', creditValue);
+    } else if (indexes.amount >= 0 && amountValue.amount > 0) {
+      const kind = amountSide === 'credit' || direction === 'income'
+        ? 'income'
+        : 'expense';
+      addTransaction(kind, amountValue);
+    } else if (indexes.credit >= 0 && creditValue.amount > 0) {
+      addTransaction('income', creditValue);
+    }
+
+    if (!importedRow) skippedRows++;
+  }
+
+  return {
+    transactions,
+    skippedRows,
+    expenseCount: transactions.filter((item) => item.kind === 'expense').length,
+    incomeCount: transactions.filter((item) => item.kind === 'income').length
+  };
 }
 
 /** Build downloadable CSV string from expenses. */
