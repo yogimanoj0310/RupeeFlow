@@ -1,0 +1,260 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (RUPEEFLOW — scoped under /users/{userId})
+// ===============================================================
+//
+// Document: users/{userId}
+// Fields:
+//   - fullName: string (required, 0..100 chars)
+//   - monthlyBudget: number (required, > 0)
+//   - theme: string (required, 'light' | 'dark' | 'system')
+//   - paymentModes: list of strings (optional, 1..20 items)
+//   - createdAt: number (required, immutable on update)
+//   - updatedAt: number (required)
+//
+// Collection: users/{userId}/categories/{categoryId}
+// Fields:
+//   - name: string (required, 1..40 chars)
+//   - color: string (required, 4..20 chars)
+//   - emoji: string (required, 1..12 chars)
+//   - isDefault: bool (required)
+//   - sortOrder: number (required, >= 0)
+//   - createdAt: number (required, immutable on update)
+//
+// Collection: users/{userId}/expenses/{expenseId}
+// Fields:
+//   - amt: number (required, > 0)
+//   - cat: string (required, 1..40 chars)
+//   - categoryId: string | null (required)
+//   - note: string (required, 0..160 chars)
+//   - paymentMode: string (required, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - t: number (required, > 0)
+//   - recurringId: string | null (required)
+//   - clientId: string (required, 1..120 chars, immutable on update)
+//   - createdAt: number (required, immutable on update)
+//   - updatedAt: number (required)
+//
+// Collection: users/{userId}/incomes/{incomeId}
+// Fields:
+//   - amt: number (required, > 0)
+//   - payer: string (optional for legacy docs, 1..80 chars) - who paid you
+//   - source: string (required, 1..80 chars) - salary, freelance, refund, etc.
+//   - paymentMode: string (optional for legacy docs, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - note: string (required, 0..160 chars)
+//   - t: number (required, > 0)
+//   - clientId: string (required, 1..120 chars, immutable on update)
+//   - createdAt: number (required, immutable on update)
+//   - updatedAt: number (optional)
+//
+// Collection: users/{userId}/budgets/{budgetId}
+// Fields:
+//   - categoryId: string (required, 1..120 chars)
+//   - month: string (required, 1..20 chars)
+//   - amount: number (required, > 0)
+//   - updatedAt: number (required)
+//
+// Collection: users/{userId}/recurring/{ruleId}
+// Fields:
+//   - categoryId: string | null (required)
+//   - categoryName: string (required, 1..40 chars)
+//   - amt: number (required, > 0)
+//   - note: string (required, 1..160 chars)
+//   - paymentMode: string (required, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - cadence: string (required, 'daily' | 'weekly' | 'monthly' | 'yearly')
+//   - dayOfMonth: number (required, 1..31)
+//   - nextRunDate: string (required, YYYY-MM-DD)
+//   - lastRunDate: string | null (required)
+//   - active: bool (required)
+//   - createdAt: number (required, immutable on update)
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------------------------------------------------------------
+    // Helper Functions
+    // ---------------------------------------------------------------
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function validNullableStr(val, minLen, maxLen) {
+      return val == null || validStr(val, minLen, maxLen);
+    }
+
+    function isPositiveNum(val) {
+      return val is number && val > 0;
+    }
+
+    function isValidPaymentMode(val) {
+      return validStr(val, 1, 30);
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ---------------------------------------------------------------
+    // Domain Validators
+    // ---------------------------------------------------------------
+    function isValidProfile(d) {
+      return hasRequiredFields(['fullName', 'monthlyBudget', 'theme', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['fullName', 'monthlyBudget', 'theme', 'paymentModes', 'createdAt', 'updatedAt'])
+        && validStr(d.fullName, 0, 100)
+        && isPositiveNum(d.monthlyBudget)
+        && d.theme in ['light', 'dark', 'system']
+        && (!('paymentModes' in d) || (
+          d.paymentModes is list
+          && d.paymentModes.size() >= 1
+          && d.paymentModes.size() <= 20
+          && d.paymentModes[0] is string
+          && d.paymentModes[0].size() >= 1
+          && d.paymentModes[0].size() <= 30
+        ))
+        && isPositiveNum(d.createdAt)
+        && isPositiveNum(d.updatedAt);
+    }
+
+    function isValidCategory(d) {
+      return hasRequiredFields(['name', 'color', 'emoji', 'isDefault', 'sortOrder', 'createdAt'])
+        && hasOnlyAllowedFields(['name', 'color', 'emoji', 'isDefault', 'sortOrder', 'createdAt'])
+        && validStr(d.name, 1, 40)
+        && validStr(d.color, 4, 20)
+        && validStr(d.emoji, 1, 12)
+        && d.isDefault is bool
+        && d.sortOrder is number && d.sortOrder >= 0
+        && isPositiveNum(d.createdAt);
+    }
+
+    function isValidExpense(d) {
+      return hasRequiredFields(['amt', 'cat', 'categoryId', 'note', 'paymentMode', 't', 'recurringId', 'clientId', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['amt', 'cat', 'categoryId', 'note', 'paymentMode', 't', 'recurringId', 'clientId', 'createdAt', 'updatedAt'])
+        && isPositiveNum(d.amt)
+        && validStr(d.cat, 1, 40)
+        && validNullableStr(d.categoryId, 1, 120)
+        && validStr(d.note, 0, 160)
+        && isValidPaymentMode(d.paymentMode)
+        && isPositiveNum(d.t)
+        && validNullableStr(d.recurringId, 1, 120)
+        && validStr(d.clientId, 1, 120)
+        && isPositiveNum(d.createdAt)
+        && isPositiveNum(d.updatedAt);
+    }
+
+    function isValidIncome(d) {
+      return hasRequiredFields(['amt', 'source', 'note', 't', 'clientId', 'createdAt'])
+        && hasOnlyAllowedFields(['amt', 'payer', 'source', 'paymentMode', 'note', 't', 'clientId', 'createdAt', 'updatedAt'])
+        && isPositiveNum(d.amt)
+        && (!('payer' in d) || validStr(d.payer, 1, 80))
+        && validStr(d.source, 1, 80)
+        && (!('paymentMode' in d) || isValidPaymentMode(d.paymentMode))
+        && validStr(d.note, 0, 160)
+        && isPositiveNum(d.t)
+        && validStr(d.clientId, 1, 120)
+        && isPositiveNum(d.createdAt)
+        && (!('updatedAt' in d) || isPositiveNum(d.updatedAt));
+    }
+
+    function isValidBudget(d) {
+      return hasRequiredFields(['categoryId', 'month', 'amount', 'updatedAt'])
+        && hasOnlyAllowedFields(['categoryId', 'month', 'amount', 'updatedAt'])
+        && validStr(d.categoryId, 1, 120)
+        && validStr(d.month, 1, 20)
+        && isPositiveNum(d.amount)
+        && isPositiveNum(d.updatedAt);
+    }
+
+    function isValidRecurring(d) {
+      return hasRequiredFields(['categoryId', 'categoryName', 'amt', 'note', 'paymentMode', 'cadence', 'dayOfMonth', 'nextRunDate', 'lastRunDate', 'active', 'createdAt'])
+        && hasOnlyAllowedFields(['categoryId', 'categoryName', 'amt', 'note', 'paymentMode', 'cadence', 'dayOfMonth', 'nextRunDate', 'lastRunDate', 'active', 'createdAt'])
+        && validNullableStr(d.categoryId, 1, 120)
+        && validStr(d.categoryName, 1, 40)
+        && isPositiveNum(d.amt)
+        && validStr(d.note, 1, 160)
+        && isValidPaymentMode(d.paymentMode)
+        && d.cadence in ['daily', 'weekly', 'monthly', 'yearly']
+        && d.dayOfMonth is number && d.dayOfMonth >= 1 && d.dayOfMonth <= 31
+        && isValidDateStr(d.nextRunDate)
+        && (d.lastRunDate == null || isValidDateStr(d.lastRunDate))
+        && d.active is bool
+        && isPositiveNum(d.createdAt);
+    }
+
+    // ---------------------------------------------------------------
+    // User-scoped Collections
+    // ---------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidProfile(request.resource.data);
+      allow update: if isOwner(userId) && isValidProfile(request.resource.data)
+        && areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if isOwner(userId);
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidCategory(request.resource.data);
+        allow update: if isOwner(userId) && isValidCategory(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt', 'isDefault']);
+        allow delete: if isOwner(userId) && resource.data.isDefault == false;
+      }
+
+      match /expenses/{expenseId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidExpense(request.resource.data);
+        allow update: if isOwner(userId) && isValidExpense(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt', 'clientId']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /incomes/{incomeId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidIncome(request.resource.data);
+        allow update: if isOwner(userId) && isValidIncome(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt', 'clientId']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidBudget(request.resource.data);
+        allow update: if isOwner(userId) && isValidBudget(request.resource.data)
+          && areImmutableFieldsUnchanged(['categoryId', 'month']);
+        allow delete: if isOwner(userId);
+      }
+
+      match /recurring/{ruleId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidRecurring(request.resource.data);
+        allow update: if isOwner(userId) && isValidRecurring(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

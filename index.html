@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#1763e6">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<script>
+(function(){
+  var t;
+  var m=document.querySelector('meta[name="color-scheme"]');
+  try{t=localStorage.getItem('rupeeflow_theme')}catch(e){}
+  if(t!=='light'&&t!=='dark'){
+    t=t==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+    try{localStorage.setItem('rupeeflow_theme',t)}catch(e){}
+  }
+  document.documentElement.dataset.theme=t;
+  if(m)m.content=t;
+})();
+</script>
+<title>RUPEEFLOW — Track every rupee you spend</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="ambient-icons" class="ambient-icons" aria-hidden="true">
+ <span class="ambient-icon ambient-rupee">₹</span>
+ <span class="ambient-icon ambient-dollar">$</span>
+ <span class="ambient-icon ambient-food">🍜</span>
+ <span class="ambient-icon ambient-dollar">₹</span>
+ <span class="ambient-icon ambient-food">🍛</span>
+</div>
+<div id="boot-splash" class="boot-splash" aria-live="polite">
+ <div class="rupee-loader" aria-hidden="true">
+  <span class="rupee-loader-orbit"><i></i></span>
+  <span class="rupee-loader-symbol"><span class="rupee-loader-glyph">₹</span><span class="rupee-loader-sheen"></span></span>
+ </div>
+ <div class="boot-splash-wordmark" role="img" aria-label="RUPEEFLOW">RUPEE<span>FLOW</span></div>
+ <p class="mute">Checking session…</p>
+</div>
+
+<section id="auth-view" class="auth-wrap" hidden aria-labelledby="auth-title">
+ <header class="auth-top">
+  <div class="brand-image brand-image-full" role="img" aria-label="RUPEEFLOW">
+   <img class="brand-image-light" src="/assets/logo-full.svg" alt="">
+   <img class="brand-image-dark" src="/assets/logo-full-dark.svg" alt="">
+  </div>
+  <div class="theme-seg" role="group" aria-label="Color theme">
+   <button type="button" data-theme-choice="light" aria-pressed="true" title="Light theme">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+   <span>Light</span>
+   </button>
+   <button type="button" data-theme-choice="dark" aria-pressed="false" title="Dark theme">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.8 5.8 0 1 0 7 7Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+   <span>Dark</span>
+   </button>
+  </div>
+ </header>
+ <main class="auth-card">
+  <h1 id="auth-title">Sign in to RUPEEFLOW</h1>
+  <p class="sub" id="auth-sub">Track every rupee you spend across all your devices.</p>
+
+  <div id="auth-config-warn" class="auth-banner" hidden role="status">
+   Firebase keys are not configured yet. Copy <code>.env.example</code> to <code>.env</code> and add your Firebase Web App credentials.
+  </div>
+
+  <div id="auth-msg" class="auth-msg" hidden></div>
+
+  <div id="auth-google-wrap">
+   <div class="oauth-stack">
+    <button type="button" class="btn-oauth" id="auth-google">
+     <span class="oauth-icon" aria-hidden="true">
+      <svg viewBox="0 0 18 18"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92a8.78 8.78 0 0 0 2.68-6.62Z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.83.86-3.04.86-2.34 0-4.33-1.58-5.04-3.7H.96v2.33A9 9 0 0 0 9 18Z"/><path fill="#FBBC05" d="M3.96 10.72a5.4 5.4 0 0 1 0-3.44V4.95H.96a9 9 0 0 0 0 8.1l3-2.33Z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3 2.33C4.67 5.16 6.66 3.58 9 3.58Z"/></svg>
+     </span>
+     <span class="oauth-label">Continue with Google</span>
+    </button>
+   </div>
+   <div class="auth-div"><span>or continue with email</span></div>
+  </div>
+
+  <form id="auth-form" class="auth-form" novalidate>
+   <div id="auth-name-wrap" hidden>
+    <label for="auth-name">Full name</label>
+    <input id="auth-name" type="text" autocomplete="name" placeholder="Aarav Sharma">
+   </div>
+   <div id="auth-email-wrap">
+    <label for="auth-email">Email address</label>
+    <input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com" required>
+   </div>
+   <div id="auth-pass-wrap">
+    <label for="auth-pass">Password</label>
+    <span id="auth-pass-hint" class="field-hint">At least 6 characters</span>
+    <input id="auth-pass" type="password" autocomplete="current-password" minlength="6" aria-describedby="auth-pass-hint" placeholder="••••••••" required>
+   </div>
+   <button type="submit" class="btn auth-btn" id="auth-submit">Sign in</button>
+  </form>
+
+  <div class="auth-links">
+   <button type="button" class="link-btn" id="auth-to-forgot">Forgot password?</button>
+   <button type="button" class="link-btn" id="auth-to-signup">Create an account</button>
+   <button type="button" class="link-btn" id="auth-to-login" hidden>Back to sign in</button>
+  </div>
+ </main>
+ <footer class="brand-footer auth-brand-footer">
+  <p class="brand-footer-credit"><span>THIS WEBSITE IS DESIGNED BY</span> <strong>YOGI MANOJ M</strong></p>
+ </footer>
+</section>
+
+<div class="auth-loading" id="auth-loading" role="status" aria-live="polite" aria-atomic="true" hidden>
+ <div class="auth-loading-card">
+  <div class="rupee-loader auth-loading-mark" aria-hidden="true">
+   <span class="rupee-loader-orbit"><i></i></span>
+   <span class="rupee-loader-symbol"><span class="rupee-loader-glyph">₹</span><span class="rupee-loader-sheen"></span></span>
+  </div>
+  <span class="auth-loading-brand">RUPEEFLOW</span>
+  <strong data-auth-loading-title>Signing in…</strong>
+  <span>Securely opening your account</span>
+  <div class="auth-loading-track" aria-hidden="true"><i></i></div>
+ </div>
+</div>
+
+<div class="app" id="app-shell" hidden>
+<aside class="side" id="primary-sidebar">
+ <div class="logo side-brand" role="img" aria-label="RUPEEFLOW">
+  <img class="side-brand-icon" src="/assets/logo-icon.svg" alt="">
+  <span class="brand-image brand-image-full">
+   <img class="brand-image-light" src="/assets/logo-full.svg" alt="">
+   <img class="brand-image-dark" src="/assets/logo-full-dark.svg" alt="">
+  </span>
+ </div>
+ <button class="side-toggle" id="sidebar-toggle" type="button" aria-controls="primary-nav" aria-label="Pin navigation open" aria-pressed="false" title="Pin navigation open">
+  <span aria-hidden="true">☰</span><span class="side-toggle-label">Pin menu open</span>
+ </button>
+ <nav class="nav" id="primary-nav" aria-label="Primary">
+  <a class="on" href="#overview" data-route="overview"><span class="nav-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6"/></svg></span><span class="nav-label">Overview</span></a>
+  <a href="#expenses" data-route="expenses"><span class="nav-icon" aria-hidden="true">↘</span><span class="nav-label">Expenses</span><span id="cnt" class="mute nav-count"></span></a>
+  <a href="#received" data-route="received"><span class="nav-icon" aria-hidden="true">↗</span><span class="nav-label">Received</span><span id="inc-cnt" class="mute nav-count"></span></a>
+  <a href="#categories" data-route="categories"><span class="nav-icon" aria-hidden="true">◈</span><span class="nav-label">Categories</span></a>
+  <a href="#budget" data-route="budget"><span class="nav-icon" aria-hidden="true">◷</span><span class="nav-label">Budget</span></a>
+  <a href="#reports" data-route="reports"><span class="nav-icon" aria-hidden="true">▤</span><span class="nav-label">Reports</span></a>
+  <small>Manage</small>
+  <a href="#settings" data-route="settings"><span class="nav-icon" aria-hidden="true">⚙</span><span class="nav-label">Settings</span></a>
+ </nav>
+ <div class="side-user">
+  <div class="side-user-meta">
+   <b id="user-name">Account</b>
+   <span class="mute" id="user-email"></span>
+   <span class="sync-pill" id="sync-badge" data-state="ok">Synced</span>
+  </div>
+  <button type="button" class="btn ghost side-logout" id="logout-btn"><span class="side-logout-icon" aria-hidden="true">↪</span><span class="side-logout-label">Log out</span></button>
+ </div>
+</aside>
+
+<main>
+ <div class="mobile-appbar" id="mobile-appbar">
+  <div class="mobile-appbar-top">
+   <a href="#overview" class="mobile-brand" aria-label="RUPEEFLOW overview">
+    <span class="brand-image mobile-brand-image" aria-hidden="true">
+     <img class="brand-image-light" src="/assets/logo-full.svg" alt="">
+     <img class="brand-image-dark" src="/assets/logo-full-dark.svg" alt="">
+    </span>
+   </a>
+   <button type="button" class="mobile-appbar-toggle" id="mobile-appbar-toggle" aria-controls="mobile-appbar-panel" aria-expanded="false" aria-label="Open quick menu" title="Open quick menu">
+    <span aria-hidden="true">⌄</span>
+   </button>
+  </div>
+  <div class="mobile-appbar-actions" id="mobile-appbar-panel" hidden>
+   <div class="theme-seg mobile-theme-seg" role="group" aria-label="Color theme">
+    <button type="button" data-theme-choice="light" aria-label="Light theme" aria-pressed="true" title="Light theme">
+     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
+    <button type="button" data-theme-choice="dark" aria-label="Dark theme" aria-pressed="false" title="Dark theme">
+     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.8 5.8 0 1 0 7 7Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    </button>
+   </div>
+   <a href="#categories" class="mobile-shortcut" aria-label="Categories" title="Categories">◈</a>
+   <a href="#settings" class="mobile-shortcut" aria-label="Settings" title="Settings">⚙</a>
+  </div>
+ </div>
+ <div class="head">
+  <div class="head-copy">
+   <p class="mobile-route-kicker" id="mobile-route-kicker">RUPEEFLOW / OVERVIEW</p>
+   <h1 id="hi">Good morning</h1>
+   <h1 class="mobile-page-title" id="mobile-page-title">Overview</h1>
+   <p class="sub" id="sub"></p>
+  </div>
+  <div class="theme-seg head-theme" role="group" aria-label="Color theme">
+    <button type="button" data-theme-choice="light" aria-pressed="true" title="Light theme">
+     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><circle cx="8" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+     <span>Light</span>
+    </button>
+    <button type="button" data-theme-choice="dark" aria-pressed="false" title="Dark theme">
+     <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.2 9.8A5.6 5.6 0 0 1 6.2 2.8a5.8 5.8 0 1 0 7 7Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+     <span>Dark</span>
+    </button>
+  </div>
+  <div class="head-actions">
+   <a href="#categories" class="pill mobile-only" aria-label="Categories">◈</a>
+   <a href="#settings" class="pill mobile-only" aria-label="Settings">⚙</a>
+   <button type="button" class="btn ghost" id="add-inc">+ Received</button>
+   <button type="button" class="btn" id="add">+ Add expense</button>
+  </div>
+ </div>
+
+ <div class="bar" id="global-bar">
+  <select id="range-preset" class="pill" aria-label="Date range">
+   <option value="7d">Last 7 days</option>
+   <option value="30d" selected>Last 30 days</option>
+   <option value="this_month">This month</option>
+   <option value="last_month">Last month</option>
+   <option value="custom">Custom range</option>
+  </select>
+  <div id="custom-range-wrap" class="custom-range" hidden>
+   <input id="range-start" type="date" class="pill" aria-label="Range start date">
+   <span class="mute">to</span>
+   <input id="range-end" type="date" class="pill" aria-label="Range end date">
+  </div>
+  <a href="#received" class="pill received-pill" id="received-pill">Received: ₹0</a>
+  <span class="pill savings-pill" id="pocket-pill">Left in pocket: ₹0</span>
+  <span class="pill savings-pill" id="savings-pill">Saved this month: ₹0</span>
+  <button class="pill" id="exp" type="button">Export CSV</button>
+  <button class="pill" id="imp-csv-btn" type="button">Import CSV</button>
+ </div>
+
+ <div id="budget-alerts" class="alert-strip" hidden role="status"></div>
+
+ <div id="overview-section">
+  <div class="grid" id="grid">
+   <section class="card q"><div class="ct">Recent expenses <span id="ln"></span></div><div class="list" id="list"></div></section>
+   <section class="card hero"><div class="ct">Total spent <span>by category</span></div><div class="big" id="tot">₹0</div><div class="mute" id="avg"></div><div class="bars" id="bars"></div><div style="height:14px"></div></section>
+   <section class="card"><div class="ct">Budget <span>this month, with rollover</span></div><div class="gauge"><svg viewBox="0 0 200 110" aria-hidden="true"><path d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="var(--line)" stroke-width="16" stroke-linecap="round"/><path id="arc" d="M20 100A80 80 0 0 1 180 100" fill="none" stroke="var(--blue)" stroke-width="16" stroke-linecap="round" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100" style="transition:stroke-dashoffset .9s cubic-bezier(.22,1,.36,1) .15s"/></svg><div class="n"><b id="pct">0%</b><span class="mute" id="left"></span></div></div><div class="budget"><span class="mute">Base monthly budget ₹</span><input id="bud" type="number" min="1" inputmode="numeric" aria-label="Base monthly budget"></div><div class="mute" id="budget-rollover-detail" style="text-align:center;margin-top:8px"></div></section>
+   <section class="card wide"><div class="ct">Daily spending <span id="daily-span">30 days</span></div><div class="big" id="today" style="font-size:34px">₹0</div><div class="mute" id="peak"></div><svg id="line" viewBox="0 0 300 90" preserveAspectRatio="none" style="height:90px;margin-top:10px"></svg></section>
+   <section class="card blue"><div class="ct">Left to spend <span id="rem-span">budget</span></div><div class="big" id="rem">₹0</div><div class="mute" id="rm2"></div><svg id="area" viewBox="0 0 300 80" preserveAspectRatio="none" style="height:80px;margin-top:14px"></svg></section>
+  </div>
+  <section class="card static-card pocket-card" aria-labelledby="pocket-heading">
+   <div class="ct">
+    <span id="pocket-heading">Left in pocket <span class="mute">(monthly closing balance carries forward)</span></span>
+    <span class="mute" id="pocket-range-net"></span>
+   </div>
+   <div class="pocket-grid">
+    <div class="pocket-main">
+     <div class="big" id="pocket-amt">₹0</div>
+     <div class="mute" id="pocket-status">Received ₹0 − Spent ₹0</div>
+    </div>
+    <div class="pocket-stat">
+     <span class="mute">Total received</span>
+     <b id="pocket-rec" style="color:var(--green)">₹0</b>
+    </div>
+    <div class="pocket-stat">
+     <span class="mute">Total expenditure</span>
+     <b id="pocket-exp" style="color:var(--red)">₹0</b>
+    </div>
+   </div>
+   <div class="prog" style="margin-top:12px" aria-hidden="true"><i id="pocket-bar" style="width:0%"></i></div>
+  </section>
+  <section class="card static-card received-overview">
+   <div class="ct">
+    <span>Money received &amp; who paid you <span id="ov-rec-total" class="mute"></span></span>
+    <div style="display:flex;gap:8px;align-items:center">
+     <button type="button" class="btn ghost sm" id="ov-add-inc">+ Record received</button>
+     <a href="#received" class="link-btn">View all →</a>
+    </div>
+   </div>
+   <div id="ov-payers" class="payer-chips"></div>
+  </section>
+ </div>
+
+ <section id="expenses-section" class="stack" hidden>
+  <div class="card static-card">
+   <div class="ct">All expenses <span style="display:flex;gap:10px;align-items:center"><a href="#settings" class="link-btn">Edit payment types</a><span id="exp-count">0 entries</span></span></div>
+   <div class="filter-bar">
+    <input id="f-q" type="search" class="pill" placeholder="Search note or category…" aria-label="Search expenses">
+    <select id="f-cat" class="pill" aria-label="Filter by category"></select>
+    <select id="f-mode" class="pill" aria-label="Filter by payment mode">
+     <option value="all">All modes</option>
+     <option value="UPI">UPI</option>
+     <option value="Cash">Cash</option>
+     <option value="Card">Card</option>
+     <option value="Net banking">Net banking</option>
+    </select>
+    <input id="f-from" type="date" class="pill" aria-label="From date">
+    <input id="f-to" type="date" class="pill" aria-label="To date">
+    <button type="button" class="btn ghost" id="f-reset">Reset</button>
+   </div>
+   <div tabindex="0" role="region" aria-labelledby="exp-tbl-cap" class="tbl-wrap">
+    <table class="tbl" id="exp-tbl">
+     <caption id="exp-tbl-cap" class="visually-hidden">Filtered and sorted expenses</caption>
+     <thead>
+      <tr>
+       <th scope="col" data-sort="date"><button type="button" class="th-sort" data-sort-btn="date" aria-description="Sortable">Date</button></th>
+       <th scope="col" data-sort="cat"><button type="button" class="th-sort" data-sort-btn="cat" aria-description="Sortable">Category</button></th>
+       <th scope="col" data-sort="note"><button type="button" class="th-sort" data-sort-btn="note" aria-description="Sortable">Note</button></th>
+       <th scope="col" data-sort="mode"><button type="button" class="th-sort" data-sort-btn="mode" aria-description="Sortable">Mode</button></th>
+       <th scope="col" data-sort="amt"><button type="button" class="th-sort" data-sort-btn="amt" aria-description="Sortable">Amount</button></th>
+       <th scope="col">Actions</th>
+      </tr>
+     </thead>
+     <tbody id="exp-tbody"></tbody>
+    </table>
+   </div>
+   <div id="exp-empty" class="empty-state" hidden>
+    <p class="mute">No expenses match your filters.</p>
+    <button type="button" class="btn" id="exp-empty-add">+ Add expense</button>
+   </div>
+   <div class="pager">
+    <div class="pager-size">
+     <label for="f-size" class="mute">Rows</label>
+     <select id="f-size" class="pill">
+      <option value="10">10</option>
+      <option value="25">25</option>
+      <option value="50">50</option>
+     </select>
+    </div>
+    <span class="mute" id="exp-page-info">Page 1 of 1</span>
+    <div class="pager-btns">
+     <button type="button" class="btn ghost" id="exp-prev">Prev</button>
+     <button type="button" class="btn ghost" id="exp-next">Next</button>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section id="received-section" class="stack" hidden>
+  <div class="kpi-strip" id="rec-kpis"></div>
+  <div class="two-col">
+   <div class="card static-card">
+    <div class="ct">Who paid you <span id="payer-count">0 payers</span></div>
+    <p class="mute" style="margin-top:0">Click any person or company to filter their payments.</p>
+    <div id="payer-breakdown" class="stack-sm"></div>
+   </div>
+   <div class="card static-card">
+    <div class="ct">Received transactions <span style="display:flex;gap:10px;align-items:center"><a href="#settings" class="link-btn">Edit payment types</a><button type="button" class="btn sm" id="add-inc-3">+ Record received</button></span></div>
+    <div class="filter-bar">
+     <input id="rf-q" type="search" class="pill" placeholder="Search payer, source, note…" aria-label="Search received money">
+     <select id="rf-payer" class="pill" aria-label="Filter by payer"></select>
+     <select id="rf-mode" class="pill" aria-label="Filter received by payment mode">
+      <option value="all">All modes</option>
+      <option value="UPI">UPI</option>
+      <option value="Net banking">Net banking</option>
+      <option value="Cash">Cash</option>
+      <option value="Card">Card</option>
+     </select>
+     <button type="button" class="btn ghost sm" id="rf-reset">Reset</button>
+    </div>
+    <div tabindex="0" role="region" aria-labelledby="rec-tbl-cap" class="tbl-wrap">
+     <table class="tbl" id="rec-tbl">
+      <caption id="rec-tbl-cap" class="visually-hidden">Money received and who paid you</caption>
+      <thead>
+       <tr>
+        <th scope="col" data-rsort="date"><button type="button" class="th-sort" data-rsort-btn="date" aria-description="Sortable">Date</button></th>
+        <th scope="col" data-rsort="payer"><button type="button" class="th-sort" data-rsort-btn="payer" aria-description="Sortable">Paid by</button></th>
+        <th scope="col" data-rsort="source"><button type="button" class="th-sort" data-rsort-btn="source" aria-description="Sortable">Source</button></th>
+        <th scope="col" data-rsort="mode"><button type="button" class="th-sort" data-rsort-btn="mode" aria-description="Sortable">Mode</button></th>
+        <th scope="col" data-rsort="amt"><button type="button" class="th-sort" data-rsort-btn="amt" aria-description="Sortable">Amount</button></th>
+        <th scope="col">Actions</th>
+       </tr>
+      </thead>
+      <tbody id="rec-tbody"></tbody>
+     </table>
+    </div>
+    <div id="rec-empty" class="empty-state" hidden>
+     <p class="mute">No received money entries match your filters.</p>
+     <button type="button" class="btn sm" id="rec-empty-add">+ Record received</button>
+    </div>
+   </div>
+  </div>
+ </section>
+
+ <section id="categories-section" class="stack" hidden>
+  <div class="card static-card">
+   <div class="ct">Categories <button type="button" class="btn" id="add-cat-btn">+ New category</button></div>
+   <div class="cat-grid" id="cat-cards"></div>
+  </div>
+ </section>
+
+ <section id="budget-section" class="stack" hidden>
+  <div class="two-col">
+   <div class="card static-card">
+    <div class="ct">Category budgets <span>this month</span></div>
+    <p class="mute" style="margin-top:0">Set limits per category. Warnings trigger at 80% and alerts at 100%.</p>
+    <div id="cat-budgets-list" class="stack-sm"></div>
+   </div>
+   <div class="card static-card">
+    <div class="ct">Income &amp; Savings <button type="button" class="btn ghost" id="add-inc-2">+ Add income</button></div>
+    <div class="kpi-mini" id="inc-kpis"></div>
+    <p id="month-rollover-summary" class="mute" style="margin:0 0 12px"></p>
+    <div id="income-list" class="list" style="max-height:320px"></div>
+   </div>
+  </div>
+  <div class="card static-card">
+   <div class="ct">Recurring expenses <span style="display:flex;gap:10px;align-items:center"><a href="#settings" class="link-btn">Edit payment types</a><button type="button" class="btn" id="add-rec-btn">+ Add recurring</button></span></div>
+   <p class="mute" style="margin-top:0">Rent, EMIs, subscriptions, and recharges post automatically on their due date.</p>
+   <div id="recurring-list" class="stack-sm"></div>
+  </div>
+ </section>
+
+ <section id="reports-section" class="stack" hidden>
+  <div class="kpi-strip" id="rep-kpis"></div>
+  <div class="two-col">
+   <div class="card static-card">
+    <div class="ct">Month-by-month comparison <span>6 months (Spent vs Income)</span></div>
+    <div class="rep-legend"><span class="swatch" style="background:var(--blue)"></span><span class="mute">Spent</span><span class="swatch" style="background:var(--green);margin-left:10px"></span><span class="mute">Income</span></div>
+    <svg id="rep-monthly" viewBox="0 0 420 160" style="height:170px"></svg>
+   </div>
+   <div class="card static-card">
+    <div class="ct">Category share <span id="rep-range-lbl"></span></div>
+    <div class="donut-wrap">
+     <svg id="rep-donut" viewBox="0 0 140 140" style="width:150px;height:150px;flex:none"></svg>
+     <div id="rep-donut-leg" class="donut-leg"></div>
+    </div>
+   </div>
+   <div class="card static-card">
+    <div class="ct">Top 5 spends <span id="rep-top-lbl"></span></div>
+    <div id="rep-top5"></div>
+   </div>
+   <div class="card static-card">
+    <div class="ct">Weekday spending pattern <span>Mon – Sun</span></div>
+    <svg id="rep-weekday" viewBox="0 0 350 135" style="height:145px"></svg>
+   </div>
+  </div>
+ </section>
+
+ <section id="settings-section" class="card static-card" hidden>
+  <div class="ct">Account &amp; Sync</div>
+  <div class="settings-list">
+   <div class="settings-row"><span class="mute">Name</span><b id="set-name">—</b></div>
+   <div class="settings-row"><span class="mute">Email</span><b id="set-email">—</b></div>
+   <div class="settings-row"><span class="mute">Sync status</span><b id="set-sync">—</b></div>
+   <div class="settings-row" id="pwa-install-row" hidden><span class="mute">Install App</span><button type="button" class="btn ghost" id="pwa-install-btn">Install RUPEEFLOW</button></div>
+  </div>
+  <div class="settings-box" id="payment-modes-box">
+   <div class="ct" style="margin-bottom:6px">Payment types <span>used across Expenses, Received &amp; Recurring</span></div>
+   <div id="pm-manage-list" class="stack-sm"></div>
+   <form id="pm-add-form" class="payment-mode-row" style="margin-top:10px" novalidate>
+    <label for="pm-new-input" class="visually-hidden">New payment type</label>
+    <input id="pm-new-input" type="text" maxlength="30" placeholder="Add payment type (e.g. Wallet, Paytm, Credit Card)" required>
+    <button type="submit" class="btn sm" id="pm-add-btn">Add</button>
+   </form>
+  </div>
+  <div class="row"><button type="button" class="btn danger" id="set-logout">Log out</button></div>
+ </section>
+ <footer class="brand-footer">
+  <span class="brand-footer-mark" aria-hidden="true">RUPEEFLOW</span>
+  <p class="brand-footer-credit"><span>THIS WEBSITE IS DESIGNED BY</span> <strong>YOGI MANOJ M</strong></p>
+  <p>CRAFTED WITH PASSION AND LOVE</p>
+ </footer>
+</main>
+</div>
+
+<nav class="bottom-nav" id="bottom-nav" aria-label="Mobile navigation" hidden>
+ <a href="#overview" data-route="overview" class="on"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7M5 9v11h14V9M9 20v-6h6v6"/></svg></span><span>Home</span></a>
+ <a href="#expenses" data-route="expenses"><span aria-hidden="true">☰</span><span>Expenses</span></a>
+ <a href="#received" data-route="received"><span aria-hidden="true">↙</span><span>Received</span></a>
+ <a href="#budget" data-route="budget"><span aria-hidden="true">₹</span><span>Budget</span></a>
+ <a href="#reports" data-route="reports"><span aria-hidden="true">◔</span><span>Reports</span></a>
+</nav>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+ <h1 id="dlg-title" class="dlg-title">Add expense</h1>
+ <form id="exp-form" novalidate>
+  <div class="sms-box">
+   <button type="button" class="link-btn" id="sms-toggle" aria-expanded="false">Paste UPI / Bank SMS to auto-fill</button>
+   <div id="sms-panel" hidden>
+    <label for="sms-text">Bank or UPI SMS text</label>
+    <textarea id="sms-text" rows="2" placeholder="Rs. 350.00 debited via UPI to Swiggy"></textarea>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn ghost" id="sms-parse">Parse SMS</button></div>
+   </div>
+  </div>
+  <div class="field">
+   <label for="a">Amount (₹)</label>
+   <input id="a" type="number" min="1" step="any" inputmode="decimal" placeholder="250" required data-error="a-err" autofocus>
+   <div id="a-err" class="error-msg">Enter an amount greater than ₹0.</div>
+  </div>
+  <div class="two-fields">
+   <div class="field">
+    <label for="c">Category</label>
+    <select id="c" required></select>
+   </div>
+   <div class="field">
+    <label for="pm">Payment mode</label>
+    <select id="pm" required>
+     <option value="UPI">UPI</option>
+     <option value="Cash">Cash</option>
+     <option value="Card">Card</option>
+     <option value="Net banking">Net banking</option>
+    </select>
+   </div>
+  </div>
+  <div class="field">
+   <label for="dt">Date</label>
+   <input id="dt" type="date" required>
+  </div>
+  <div class="field">
+   <label for="n">Note</label>
+   <input id="n" type="text" maxlength="80" placeholder="Lunch at canteen">
+  </div>
+  <div class="row">
+   <button type="button" class="btn ghost" id="cx">Cancel</button>
+   <button type="submit" class="btn" id="sv">Save expense</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="income-dlg" aria-labelledby="inc-title">
+ <h1 id="inc-title" class="dlg-title">Record money received</h1>
+ <form id="inc-form" novalidate>
+  <div class="sms-box">
+   <button type="button" class="link-btn" id="inc-sms-toggle" aria-expanded="false">Paste UPI / Bank credit SMS to auto-fill</button>
+   <div id="inc-sms-panel" hidden>
+    <label for="inc-sms-text">Bank or UPI credit SMS text</label>
+    <textarea id="inc-sms-text" rows="2" placeholder="Rs. 5,000.00 credited via UPI from Rahul Sharma"></textarea>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn ghost" id="inc-sms-parse">Parse SMS</button></div>
+   </div>
+  </div>
+  <div class="field">
+   <label for="inc-amt">Amount received (₹)</label>
+   <input id="inc-amt" type="number" min="1" step="any" inputmode="decimal" placeholder="5000" required data-error="inc-err" autofocus>
+   <div id="inc-err" class="error-msg">Enter an amount greater than ₹0.</div>
+  </div>
+  <div class="field">
+   <label for="inc-payer">Who paid you</label>
+   <input id="inc-payer" type="text" maxlength="60" placeholder="Rahul Sharma, Acme Corp, Mom" required data-error="inc-payer-err">
+   <div id="inc-payer-err" class="error-msg">Enter who paid you.</div>
+  </div>
+  <div class="two-fields">
+   <div class="field">
+    <label for="inc-src">Source / Type</label>
+    <input id="inc-src" type="text" maxlength="50" list="inc-src-list" placeholder="Salary, Freelance, Refund" required data-error="inc-src-err">
+    <datalist id="inc-src-list">
+     <option value="Salary">
+     <option value="Freelance">
+     <option value="Client payment">
+     <option value="Family / Friend">
+     <option value="Refund">
+     <option value="Cashback">
+     <option value="Other">
+    </datalist>
+    <div id="inc-src-err" class="error-msg">Enter a source or type.</div>
+   </div>
+   <div class="field">
+    <label for="inc-pm">Payment mode</label>
+    <select id="inc-pm" required>
+     <option value="UPI">UPI</option>
+     <option value="Net banking">Net banking</option>
+     <option value="Cash">Cash</option>
+     <option value="Card">Card</option>
+    </select>
+   </div>
+  </div>
+  <div class="field">
+   <label for="inc-dt">Date</label>
+   <input id="inc-dt" type="date" required>
+  </div>
+  <div class="field">
+   <label for="inc-note">Note</label>
+   <input id="inc-note" type="text" maxlength="80" placeholder="Split dinner / October invoice">
+  </div>
+  <div class="row">
+   <button type="button" class="btn ghost" id="inc-cx">Cancel</button>
+   <button type="submit" class="btn" id="inc-sv">Save received</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="rec-dlg" aria-labelledby="rec-title">
+ <h1 id="rec-title" class="dlg-title">Add recurring expense</h1>
+ <form id="rec-form" novalidate>
+  <div class="field">
+   <label for="rec-amt">Amount (₹)</label>
+   <input id="rec-amt" type="number" min="1" step="any" inputmode="decimal" placeholder="9000" required autofocus>
+  </div>
+  <div class="two-fields">
+   <div class="field">
+    <label for="rec-cat">Category</label>
+    <select id="rec-cat" required></select>
+   </div>
+   <div class="field">
+    <label for="rec-pm">Payment mode</label>
+    <select id="rec-pm" required>
+     <option value="UPI">UPI</option>
+     <option value="Cash">Cash</option>
+     <option value="Card">Card</option>
+     <option value="Net banking">Net banking</option>
+    </select>
+   </div>
+  </div>
+  <div class="two-fields">
+   <div class="field">
+    <label for="rec-cad">Frequency</label>
+    <select id="rec-cad" required>
+     <option value="monthly">Monthly</option>
+     <option value="weekly">Weekly</option>
+     <option value="daily">Daily</option>
+     <option value="yearly">Yearly</option>
+    </select>
+   </div>
+   <div class="field">
+    <label for="rec-date">Next run date</label>
+    <input id="rec-date" type="date" required>
+   </div>
+  </div>
+  <div class="field">
+   <label for="rec-note">Note</label>
+   <input id="rec-note" type="text" maxlength="80" placeholder="Room rent / Bike EMI" required>
+  </div>
+  <div class="row">
+   <button type="button" class="btn ghost" id="rec-cx">Cancel</button>
+   <button type="submit" class="btn" id="rec-sv">Save rule</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="cat-dlg" aria-labelledby="cat-title">
+ <h1 id="cat-title" class="dlg-title">New category</h1>
+ <form id="cat-form" novalidate>
+  <div class="field">
+   <label for="cat-name">Category name</label>
+   <input id="cat-name" type="text" maxlength="24" placeholder="Health" required autofocus>
+  </div>
+  <div class="two-fields">
+   <div class="field">
+    <label for="cat-emoji">Emoji</label>
+    <input id="cat-emoji" type="text" maxlength="4" placeholder="🏥" required>
+   </div>
+   <div class="field">
+    <label for="cat-color">Color</label>
+    <input id="cat-color" type="color" value="#1763e6" required>
+   </div>
+  </div>
+  <div class="row">
+   <button type="button" class="btn ghost" id="cat-cx">Cancel</button>
+   <button type="submit" class="btn" id="cat-sv">Save category</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="csv-dlg" aria-labelledby="csv-title">
+ <h1 id="csv-title" class="dlg-title">Import expenses from CSV</h1>
+ <form id="csv-form" novalidate>
+  <div class="field">
+   <label for="csv-file">Choose CSV file</label>
+   <input id="csv-file" type="file" accept=".csv,text/csv">
+  </div>
+  <div id="csv-map-wrap" hidden>
+   <div class="two-fields">
+    <div class="field"><label for="map-date">Date column</label><select id="map-date"></select></div>
+    <div class="field"><label for="map-amt">Amount column</label><select id="map-amt"></select></div>
+    <div class="field"><label for="map-cat">Category column</label><select id="map-cat"></select></div>
+    <div class="field"><label for="map-mode">Payment mode</label><select id="map-mode"></select></div>
+   </div>
+   <div class="field"><label for="map-note">Note column</label><select id="map-note"></select></div>
+   <div id="csv-preview" class="csv-preview"></div>
+  </div>
+  <div class="row">
+   <button type="button" class="btn ghost" id="csv-cx">Cancel</button>
+   <button type="submit" class="btn" id="csv-sv" disabled>Import rows</button>
+  </div>
+ </form>
+</dialog>
+
+<dialog id="import-dlg" aria-labelledby="import-title">
+ <h1 id="import-title" class="dlg-title">Import local expenses?</h1>
+ <p class="sub" id="import-summary" style="margin-top:8px"></p>
+ <div class="row">
+  <button type="button" class="btn ghost" id="import-discard">Discard sample &amp; start fresh</button>
+  <button type="button" class="btn" id="import-confirm" autofocus>Import into my account</button>
+ </div>
+</dialog>
+
+<div class="toast-wrap" id="toasts" aria-live="polite" aria-atomic="true"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
