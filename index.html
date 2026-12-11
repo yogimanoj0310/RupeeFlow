@@ -255,6 +255,18 @@
    </div>
    <div class="prog" style="margin-top:12px" aria-hidden="true"><i id="pocket-bar" style="width:0%"></i></div>
   </section>
+  <section class="card static-card" aria-labelledby="account-overview-heading">
+   <div class="ct">
+    <span id="account-overview-heading">Money in accounts <span class="mute" id="account-count"></span></span>
+    <a href="#settings" class="link-btn">Manage accounts →</a>
+   </div>
+   <div class="account-wallet-balance">
+    <span>WALLET BALANCE</span>
+    <strong id="wallet-balance">₹0</strong>
+   </div>
+   <div id="account-overview" class="account-grid"></div>
+   <p class="mute" id="account-unassigned" style="margin:12px 0 0"></p>
+  </section>
   <section class="card static-card received-overview">
    <div class="ct">
     <span>Money received &amp; who paid you <span id="ov-rec-total" class="mute"></span></span>
@@ -293,6 +305,7 @@
        <th scope="col" data-sort="cat"><button type="button" class="th-sort" data-sort-btn="cat" aria-description="Sortable">Category</button></th>
        <th scope="col" data-sort="note"><button type="button" class="th-sort" data-sort-btn="note" aria-description="Sortable">Note</button></th>
        <th scope="col" data-sort="mode"><button type="button" class="th-sort" data-sort-btn="mode" aria-description="Sortable">Mode</button></th>
+       <th scope="col">Account</th>
        <th scope="col" data-sort="amt"><button type="button" class="th-sort" data-sort-btn="amt" aria-description="Sortable">Amount</button></th>
        <th scope="col">Actions</th>
       </tr>
@@ -353,6 +366,7 @@
         <th scope="col" data-rsort="payer"><button type="button" class="th-sort" data-rsort-btn="payer" aria-description="Sortable">Paid by</button></th>
         <th scope="col" data-rsort="source"><button type="button" class="th-sort" data-rsort-btn="source" aria-description="Sortable">Source</button></th>
         <th scope="col" data-rsort="mode"><button type="button" class="th-sort" data-rsort-btn="mode" aria-description="Sortable">Mode</button></th>
+        <th scope="col">Account</th>
         <th scope="col" data-rsort="amt"><button type="button" class="th-sort" data-rsort-btn="amt" aria-description="Sortable">Amount</button></th>
         <th scope="col">Actions</th>
        </tr>
@@ -439,6 +453,28 @@
     <button type="submit" class="btn sm" id="pm-add-btn">Add</button>
    </form>
   </div>
+  <div class="settings-box" id="accounts-box">
+   <div class="ct" style="margin-bottom:6px">Bank accounts &amp; cash <span>balances update from assigned transactions</span></div>
+   <p class="mute" style="margin:0 0 12px">Set the starting balance before the transactions you plan to track. Income adds to it and expenses subtract from it. Older entries without an account stay unassigned.</p>
+   <div id="account-manage-list" class="stack-sm"></div>
+   <form id="account-add-form" class="account-add-form" style="margin-top:14px" novalidate>
+    <div class="two-fields">
+     <div class="field">
+      <label for="account-type">Account type</label>
+      <select id="account-type" required><option value="bank">Bank account</option><option value="cash">Cash</option></select>
+     </div>
+     <div class="field">
+      <label for="account-name">Account name</label>
+      <input id="account-name" type="text" maxlength="50" placeholder="e.g. HDFC Salary" required>
+     </div>
+    </div>
+    <div class="field">
+     <label for="account-opening">Starting balance (₹)</label>
+     <input id="account-opening" type="number" min="0" step="any" inputmode="decimal" placeholder="0" value="0" required>
+    </div>
+    <button type="submit" class="btn" id="account-add-btn">Add account</button>
+   </form>
+  </div>
   <div class="row"><button type="button" class="btn danger" id="set-logout">Log out</button></div>
  </section>
  <footer class="brand-footer">
@@ -486,6 +522,10 @@
      <option value="Card">Card</option>
      <option value="Net banking">Net banking</option>
     </select>
+   </div>
+   <div class="field">
+    <label for="exp-account">Paid from account</label>
+    <select id="exp-account" required></select>
    </div>
   </div>
   <div class="field">
@@ -548,6 +588,10 @@
      <option value="Card">Card</option>
     </select>
    </div>
+   <div class="field">
+    <label for="inc-account">Received into account</label>
+    <select id="inc-account" required></select>
+   </div>
   </div>
   <div class="field">
    <label for="inc-dt">Date</label>
@@ -584,6 +628,10 @@
      <option value="Card">Card</option>
      <option value="Net banking">Net banking</option>
     </select>
+   </div>
+   <div class="field">
+    <label for="rec-account">Paid from account</label>
+    <select id="rec-account" required></select>
    </div>
   </div>
   <div class="two-fields">
@@ -656,6 +704,7 @@
     <div class="field"><label for="map-note">Description / narration</label><select id="map-note"></select></div>
     <div class="field"><label for="map-party">Payer / counterparty</label><select id="map-party"></select></div>
     <div class="field"><label for="map-source">Source / channel</label><select id="map-source"></select></div>
+    <div class="field"><label for="csv-account">Apply to account</label><select id="csv-account" required></select></div>
    </div>
    <div id="csv-preview" class="csv-preview"></div>
   </div>

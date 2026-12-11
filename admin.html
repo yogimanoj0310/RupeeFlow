@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1763e6">
+  <title>RupeeFlow Admin</title>
+  <script>
+    try {
+      const savedTheme = localStorage.getItem('rupeeflow_theme');
+      document.documentElement.dataset.theme = savedTheme === 'dark' ? 'dark' : 'light';
+    } catch {}
+  </script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <main class="admin-shell">
+    <header class="admin-header">
+      <a class="brand" href="/" aria-label="RupeeFlow home">RUPEE<span>FLOW</span><small>ADMIN</small></a>
+      <div class="header-actions">
+        <button id="theme-toggle" class="button button-quiet" type="button" aria-pressed="false">Dark mode</button>
+        <span id="admin-identity" class="identity" hidden></span>
+        <button id="sign-out" class="button button-quiet" type="button" hidden>Sign out</button>
+      </div>
+    </header>
+
+    <section class="intro">
+      <p class="eyebrow">Restricted workspace</p>
+      <h1>Account data</h1>
+      <p>Inspect RupeeFlow Firestore profiles and financial records. Deleting here never deletes a Firebase Authentication account.</p>
+    </section>
+
+    <div id="admin-status" class="status" role="status" aria-live="polite" hidden></div>
+
+    <section id="sign-in-panel" class="panel sign-in-panel">
+      <h2>Admin sign-in</h2>
+      <p>Continue with the authorized Google account. This admin session is isolated from the normal RupeeFlow sign-in.</p>
+      <button id="sign-in" class="button button-primary" type="button">Continue with Google</button>
+    </section>
+
+    <section id="denied-panel" class="panel" hidden>
+      <h2>Access denied</h2>
+      <p>This Google account is not authorized to use the admin page.</p>
+      <button id="denied-sign-out" class="button button-quiet" type="button">Sign out</button>
+    </section>
+
+    <section id="dashboard" hidden>
+      <aside class="notice">
+        <strong>Spark plan limitations:</strong> this page lists Firestore profiles only. It cannot list Firebase Auth-only accounts, show account emails or sign-in status, or send password-reset emails. Passwords and login tokens are never available. Existing browser-local caches cannot be cleared remotely.
+      </aside>
+
+      <div class="admin-grid">
+        <section class="panel accounts-panel" aria-labelledby="accounts-title">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Firestore profiles</p>
+              <h2 id="accounts-title">Users</h2>
+            </div>
+            <button id="refresh-users" class="button button-quiet" type="button">Refresh</button>
+          </div>
+          <label class="search-label" for="user-search">Filter loaded profiles</label>
+          <input id="user-search" class="search-input" type="search" autocomplete="off" placeholder="Name or user ID">
+          <div class="user-list-wrap">
+            <table class="user-table">
+              <thead>
+                <tr><th>Name</th><th>Firebase UID</th><th>Budget</th><th></th></tr>
+              </thead>
+              <tbody id="user-rows"></tbody>
+            </table>
+            <p id="empty-users" class="empty-message" hidden>No Firestore profiles found.</p>
+          </div>
+          <button id="load-more" class="button button-quiet load-more" type="button" hidden>Load more profiles</button>
+        </section>
+
+        <section id="user-detail" class="panel detail-panel" aria-labelledby="detail-title" hidden>
+          <div class="panel-heading detail-heading">
+            <div>
+              <p class="eyebrow">Selected profile</p>
+              <h2 id="detail-title">User details</h2>
+            </div>
+            <button id="delete-user" class="button button-danger" type="button">Delete Firestore data</button>
+          </div>
+          <p id="detail-uid" class="uid-value"></p>
+          <p class="delete-note">This permanently removes the profile and its categories, expenses, income, budgets, and recurring records. The Auth login remains. Local browser caches and offline writes on the user’s devices are not removed.</p>
+          <div id="profile-data" class="profile-data"></div>
+          <div id="record-sections" class="record-sections"></div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

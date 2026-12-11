@@ -330,6 +330,7 @@ button.pill:hover,.pill:hover{border-color:var(--blue);box-shadow:0 0 0 1px colo
 
 .btn:focus-visible,.pill:focus-visible,.theme-seg button:focus-visible,.nav a:focus-visible,.x:focus-visible,.th-sort:focus-visible,.bottom-nav a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 
+#overview-section{display:flex;flex-direction:column;gap:16px}
 .grid{display:grid;grid-template-columns:minmax(270px,1.12fr) repeat(2,minmax(190px,1fr));grid-template-rows:minmax(250px,auto) minmax(230px,auto);gap:20px}
 .card{background:color-mix(in srgb,var(--card) 82%,transparent);backdrop-filter:blur(16px) saturate(135%);-webkit-backdrop-filter:blur(16px) saturate(135%);border:1px solid color-mix(in srgb,var(--border-ui) 38%,transparent);border-radius:22px;padding:18px;min-width:0;opacity:0;transform:translate3d(0,10px,0) scale(.99);box-shadow:0 10px 28px color-mix(in srgb,var(--ink) 5%,transparent),0 4px 16px var(--gradient-shadow-a),0 8px 22px var(--gradient-shadow-b);transition:opacity .38s cubic-bezier(.22,1,.36,1),transform .48s cubic-bezier(.22,1,.36,1),border-color .2s ease,box-shadow .2s ease}
 .go .card{opacity:1;transform:none}
@@ -912,7 +913,47 @@ th[aria-sort="descending"] .th-sort::after{content:"↓";opacity:1;color:var(--b
     filter:none;
   }
 }
+.card.scroll-stack-card{
+  opacity:0;
+  transform:translate3d(0,30px,0) scale(.965);
+  transform-origin:center top;
+  transition:opacity .55s cubic-bezier(.22,1,.36,1),transform .68s cubic-bezier(.22,1,.36,1),border-color .2s ease,box-shadow .2s ease;
+  transition-delay:var(--scroll-stack-delay,0ms);
+}
+.card.scroll-stack-card.scroll-stack-visible,.card.scroll-stack-card:focus-within{
+  opacity:1;
+  transform:translate3d(0,0,0) scale(1);
+}
+@media(max-width:620px){
+  .card.scroll-stack-card{transform:translate3d(0,20px,0) scale(.975)}
+  .card.scroll-stack-card.scroll-stack-visible,.card.scroll-stack-card:focus-within{transform:translate3d(0,0,0) scale(1)}
+}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto !important;animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.01ms !important}
+  .card.scroll-stack-card{opacity:1;transform:none}
 }
 @media(forced-colors:active){.card,.side,.pill,.theme-seg,dialog,.toast,.tbl-wrap,.bottom-nav{border:1px solid CanvasText}.nav a.on,.bottom-nav a.on,.theme-seg button[aria-pressed="true"]{outline:2px solid Highlight}}
+.account-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px}
+.account-wallet-balance{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.account-wallet-balance span{color:var(--mute);font-size:11px;font-weight:800;letter-spacing:.08em}
+.account-wallet-balance strong{font-size:clamp(20px,3vw,26px);font-weight:800}
+.account-card{min-width:0;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--soft)}
+.account-card-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.account-card-head b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-kind{flex:none;padding:3px 7px;border-radius:999px;background:var(--blue-soft);color:var(--blue);font-size:9px;font-weight:800;letter-spacing:.08em}
+.account-card>strong{display:block;font-size:clamp(20px,3vw,26px);font-weight:800}
+.account-card-totals{display:flex;justify-content:space-between;gap:8px;margin-top:8px;color:var(--mute);font-size:11px}
+.account-card-totals b{display:block;margin-top:2px;color:var(--ink);font-size:12px}
+.account-manage-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.account-manage-fields{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(100px,.8fr);gap:8px}
+.account-manage-fields input,.account-add-form input,.account-add-form select{min-width:0;width:100%;padding:9px 10px;border:1px solid var(--border-ui);border-radius:9px;background:var(--soft);color:var(--ink);font:inherit}
+.account-manage-summary{display:flex;flex-direction:column;gap:3px;min-width:0}
+.account-manage-summary b,.account-manage-summary span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.account-manage-summary b{font-size:13px}
+.account-manage-summary span{font-size:11px}
+.account-add-form{display:grid;gap:6px;max-width:620px}
+@media(max-width:620px){
+  .account-manage-row{grid-template-columns:minmax(0,1fr) auto}
+  .account-manage-fields{grid-column:1/-1}
+  .account-manage-summary{grid-column:1}
+}

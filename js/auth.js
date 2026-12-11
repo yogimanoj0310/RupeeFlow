@@ -3,8 +3,11 @@
  */
 import { initializeApp } from 'firebase/app';
 import {
+  browserSessionPersistence,
+  browserPopupRedirectResolver,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
+  initializeAuth,
   signOut as firebaseSignOut,
   getAuth,
   onAuthStateChanged,
@@ -15,6 +18,7 @@ import {
 } from 'firebase/auth';
 import {
   initializeFirestore,
+  memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager
 } from 'firebase/firestore';
@@ -33,6 +37,9 @@ const DATABASE_ID = (import.meta.env.VITE_FIREBASE_DATABASE_ID || '(default)').t
 let app = null;
 let auth = null;
 let db = null;
+let adminApp = null;
+let adminAuth = null;
+let adminDb = null;
 
 /** Check whether Firebase Web SDK env vars are configured. */
 export function isFirebaseConfigured() {
@@ -67,6 +74,26 @@ export function getDb() {
   return ensureInit() ? db : null;
 }
 
+function ensureAdminInit() {
+  if (!isFirebaseConfigured()) return false;
+  if (!adminApp) {
+    adminApp = initializeApp(firebaseConfig, 'rupeeflow-admin');
+    adminAuth = initializeAuth(adminApp, {
+      persistence: browserSessionPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver
+    });
+    const cacheOpts = { localCache: memoryLocalCache() };
+    adminDb = DATABASE_ID && DATABASE_ID !== '(default)'
+      ? initializeFirestore(adminApp, cacheOpts, DATABASE_ID)
+      : initializeFirestore(adminApp, cacheOpts);
+  }
+  return true;
+}
+
+export function getAdminDb() {
+  return ensureAdminInit() ? adminDb : null;
+}
+
 function friendlyAuthError(err) {
   const code = err?.code || '';
   if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
@@ -91,8 +118,17 @@ function friendlyAuthError(err) {
   if (code === 'auth/popup-closed-by-user') {
     return new Error('Google sign-in popup was closed before completing.');
   }
+  if (code === 'auth/popup-blocked') {
+    return new Error('Google sign-in popup was blocked by your browser. Allow popups for this site and try again.');
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return new Error('Another sign-in popup is already open. Finish or close it before trying again.');
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('Network error during sign-in. Check your connection and try again.');
+  }
   const msg = err?.message || 'Authentication failed.';
-  return new Error(code ? `${msg} (${code})` : msg);
+  return new Error(code && !msg.includes(code) ? `${msg} (${code})` : msg);
 }
 
 /** Observe auth state changes; returns unsubscribe function. */
@@ -103,6 +139,14 @@ export function onAuthChange(callback) {
     return () => {};
   }
   return onAuthStateChanged(a, (user) => callback(user));
+}
+
+export function onAdminAuthChange(callback) {
+  if (!ensureAdminInit()) {
+    callback(null);
+    return () => {};
+  }
+  return onAuthStateChanged(adminAuth, (user) => callback(user));
 }
 
 export async function signInWithEmail(email, password) {
@@ -140,6 +184,15 @@ export async function signInWithGoogle() {
   }
 }
 
+export async function signInAdminWithGoogle() {
+  if (!ensureAdminInit()) throw new Error('Firebase is not configured. Add keys to .env first.');
+  try {
+    return await signInWithPopup(adminAuth, new GoogleAuthProvider());
+  } catch (err) {
+    throw friendlyAuthError(err);
+  }
+}
+
 export async function sendPasswordReset(email) {
   const a = getFirebaseAuth();
   if (!a) throw new Error('Firebase is not configured. Add keys to .env first.');
@@ -154,4 +207,9 @@ export async function signOut() {
   const a = getFirebaseAuth();
   if (!a) return;
   await firebaseSignOut(a);
+}
+
+export async function signOutAdmin() {
+  if (!ensureAdminInit()) return;
+  await firebaseSignOut(adminAuth);
 }

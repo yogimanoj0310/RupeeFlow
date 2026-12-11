@@ -14,10 +14,12 @@ import {
 } from './charts.js';
 import {
   esc,
+  getAccountBalances,
   getBudgetRollover,
   getActiveRangeBounds,
   getCategoryMeta,
   getCurrentMonthBounds,
+  getTotalPocketBalance,
   getPaymentModes,
   getState,
   inr,
@@ -79,6 +81,30 @@ function modeOptionsHtml(selected = '') {
   return getPaymentModes(selected)
     .map((m) => `<option value="${esc(m)}"${m === selected ? ' selected' : ''}>${esc(m)}</option>`)
     .join('');
+}
+
+function accountOptionsHtml(selected = '') {
+  const accounts = getState().accounts;
+  if (!accounts.length) return '<option value="" selected disabled>Add an account in Settings first</option>';
+  return accounts.map((account) => {
+    const typeLabel = account.type === 'cash' ? 'Cash' : 'Bank';
+    return `<option value="${esc(account.id)}"${account.id === selected ? ' selected' : ''}>${typeLabel} · ${esc(account.name)}</option>`;
+  }).join('');
+}
+
+function accountName(accountId) {
+  const account = getState().accounts.find((item) => item.id === accountId);
+  return account ? account.name : 'Unassigned';
+}
+
+function syncAccountSelect(id, preferred = '') {
+  const select = $(id);
+  if (!select) return;
+  const current = preferred || select.value;
+  select.innerHTML = accountOptionsHtml(current);
+  select.value = getState().accounts.some((account) => account.id === current)
+    ? current
+    : (getState().accounts[0]?.id || '');
 }
 
 let toastTimer = null;
@@ -222,18 +248,26 @@ function renderSyncBadge() {
   const s = getState();
   const badge = $('sync-badge');
   if (!badge) return;
-  if (!s.online) {
+  if (s.lastSyncError) {
+    badge.textContent = 'Sync issue';
+    badge.dataset.state = 'pending';
+    badge.title = s.lastSyncError;
+  } else if (!s.online) {
     badge.textContent = s.pendingCount ? `Offline · ${s.pendingCount} queued` : 'Offline (cached)';
     badge.dataset.state = 'offline';
+    badge.removeAttribute('title');
   } else if (s.syncing) {
     badge.textContent = 'Syncing…';
     badge.dataset.state = 'syncing';
+    badge.removeAttribute('title');
   } else if (s.pendingCount) {
     badge.textContent = `${s.pendingCount} pending`;
     badge.dataset.state = 'pending';
+    badge.removeAttribute('title');
   } else {
     badge.textContent = 'Synced';
     badge.dataset.state = 'ok';
+    badge.removeAttribute('title');
   }
 }
 
@@ -269,9 +303,11 @@ function renderShell() {
     .filter((x) => x.t >= monthBounds.startMs && x.t <= monthBounds.endMs)
     .reduce((sum, x) => sum + x.amt, 0);
   const savedMonth = monthIncome - monthSpent;
-  const openingBalance =
-    s.incomes.filter((x) => x.t < monthBounds.startMs).reduce((sum, x) => sum + x.amt, 0) -
-    s.items.filter((x) => x.t < monthBounds.startMs).reduce((sum, x) => sum + x.amt, 0);
+  const openingBalance = getTotalPocketBalance(
+    s.accounts,
+    s.items.filter((x) => x.t < monthBounds.startMs),
+    s.incomes.filter((x) => x.t < monthBounds.startMs)
+  );
   const monthClosingBalance = openingBalance + monthIncome - monthSpent;
   const baseBudget = s.budget || 30000;
   const budgetRollover = getBudgetRollover(s.items, baseBudget);
@@ -300,9 +336,7 @@ function renderShell() {
   $('range-start').value = s.range.start;
   $('range-end').value = s.range.end;
 
-  const allTimeReceived = s.incomes.reduce((sum, x) => sum + x.amt, 0);
-  const allTimeSpent = s.items.reduce((sum, x) => sum + x.amt, 0);
-  const leftInPocket = allTimeReceived - allTimeSpent;
+  const leftInPocket = getTotalPocketBalance(s.accounts, s.items, s.incomes);
 
   const pocketPill = $('pocket-pill');
   pocketPill.textContent = `Left in pocket: ${inr(leftInPocket)}`;
@@ -355,6 +389,11 @@ function renderShell() {
   $('pm').innerHTML = modeOpts;
   $('inc-pm').innerHTML = modeOpts;
   $('rec-pm').innerHTML = modeOpts;
+  syncAccountSelect('exp-account');
+  syncAccountSelect('inc-account');
+  syncAccountSelect('rec-account');
+  syncAccountSelect('csv-account');
+  renderAccountOverview();
 
   if (s.route === 'overview') {
     renderOverview(rangeItems, rangeTotal, rangeIncomes, rangeReceivedTotal, bounds, {
@@ -417,7 +456,7 @@ function renderOverview(rangeItems, rangeTotal, rangeIncomes, rangeReceivedTotal
           <span class="dot" style="background:color-mix(in oklab, ${meta.displayColor} 16%, transparent)">${esc(meta.emoji)}</span>
           <div class="m">
             <b>${esc(x.note) || esc(x.cat)}</b>
-            <span class="mute">${esc(x.cat)} · <select class="mode-select" data-exp-mode="${esc(x.id)}" aria-label="Payment type for ${esc(x.note || x.cat)}">${modeOptionsHtml(x.payment_mode || 'UPI')}</select> · ${new Date(x.t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
+            <span class="mute">${esc(x.cat)} · ${esc(accountName(x.account_id))} · <select class="mode-select" data-exp-mode="${esc(x.id)}" aria-label="Payment type for ${esc(x.note || x.cat)}">${modeOptionsHtml(x.payment_mode || 'UPI')}</select> · ${new Date(x.t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
           </div>
           <em>${inr(x.amt)}</em>
           <div class="ex-actions">
@@ -578,6 +617,7 @@ function renderExpensesPage() {
           <td>${esc(meta.emoji)} ${esc(x.cat)}</td>
           <td>${esc(x.note) || '<span class="mute">—</span>'}</td>
           <td><select class="mode-select" data-exp-mode="${esc(x.id)}" aria-label="Payment type for ${esc(x.note || x.cat)}">${modeOptionsHtml(x.payment_mode || 'UPI')}</select></td>
+          <td>${esc(accountName(x.account_id))}</td>
           <td><b>${inr(x.amt)}</b></td>
           <td>
             <button type="button" class="x edit" data-edit-id="${esc(x.id)}" aria-label="Edit ${esc(x.note || x.cat)}">✎</button>
@@ -679,6 +719,7 @@ function renderReceivedPage(rangeIncomes, rangeReceivedTotal, monthIncome, bound
           <td><b>${esc(payerName)}</b>${x.note ? `<div class="mute">${esc(x.note)}</div>` : ''}</td>
           <td>${esc(x.source)}</td>
           <td><select class="mode-select" data-inc-mode="${esc(x.id)}" aria-label="Payment type for ${esc(payerName)}">${modeOptionsHtml(x.payment_mode || 'UPI')}</select></td>
+          <td>${esc(accountName(x.account_id))}</td>
           <td><b style="color:var(--green)">+${inr(x.amt)}</b></td>
           <td>
             <button type="button" class="x edit" data-edit-inc="${esc(x.id)}" aria-label="Edit payment from ${esc(payerName)}">✎</button>
@@ -767,7 +808,7 @@ function renderBudgetPage(statuses, month) {
       .map(
         (inc) => `<div class="ex">
           <span class="dot" style="background:var(--green-soft);color:var(--green)">+₹</span>
-          <div class="m"><b>${esc(inc.payer || inc.source)}</b><span class="mute">${esc(inc.source)} · <select class="mode-select" data-inc-mode="${esc(inc.id)}" aria-label="Payment type for ${esc(inc.payer || inc.source)}">${modeOptionsHtml(inc.payment_mode || 'UPI')}</select> · ${new Date(inc.t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
+          <div class="m"><b>${esc(inc.payer || inc.source)}</b><span class="mute">${esc(inc.source)} · ${esc(accountName(inc.account_id))} · <select class="mode-select" data-inc-mode="${esc(inc.id)}" aria-label="Payment type for ${esc(inc.payer || inc.source)}">${modeOptionsHtml(inc.payment_mode || 'UPI')}</select> · ${new Date(inc.t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span></div>
           <em>${inr(inc.amt)}</em>
           <div class="ex-actions">
             <button type="button" class="x edit" data-edit-inc="${esc(inc.id)}" aria-label="Edit received from ${esc(inc.payer || inc.source)}">✎</button>
@@ -784,7 +825,7 @@ function renderBudgetPage(statuses, month) {
         return `<div class="rec-row">
           <div>
             <b>${esc(meta.emoji)} ${esc(r.note || r.category_name)} — ${inr(r.amount)}</b>
-            <div class="mute">${esc(r.cadence)} · <select class="mode-select" data-rec-mode="${esc(r.id)}" aria-label="Payment type for ${esc(r.note || r.category_name)}">${modeOptionsHtml(r.payment_mode || 'UPI')}</select> · Next: ${esc(r.next_run_date)} ${r.active ? '' : '(Paused)'}</div>
+            <div class="mute">${esc(r.cadence)} · ${esc(accountName(r.account_id))} · <select class="mode-select" data-rec-mode="${esc(r.id)}" aria-label="Payment type for ${esc(r.note || r.category_name)}">${modeOptionsHtml(r.payment_mode || 'UPI')}</select> · Next: ${esc(r.next_run_date)} ${r.active ? '' : '(Paused)'}</div>
           </div>
           <div style="display:flex;gap:6px">
             <button type="button" class="btn ghost sm" data-edit-rec="${esc(r.id)}">Edit</button>
@@ -837,7 +878,9 @@ function renderSettingsPage(displayName) {
   const s = getState();
   $('set-email').textContent = s.user?.email || '—';
   $('set-name').textContent = displayName;
-  $('set-sync').textContent = s.online
+  $('set-sync').textContent = s.lastSyncError
+    ? s.lastSyncError
+    : s.online
     ? s.pendingCount
       ? `${s.pendingCount} changes waiting to sync`
       : 'All changes synced with Firebase'
@@ -852,6 +895,62 @@ function renderSettingsPage(displayName) {
       </div>`
     )
     .join('');
+  renderAccountManager();
+}
+
+function renderAccountOverview() {
+  const s = getState();
+  const accounts = getAccountBalances(s.accounts, s.items, s.incomes);
+  const bankCount = accounts.filter((account) => account.type === 'bank').length;
+  const cashCount = accounts.filter((account) => account.type === 'cash').length;
+  const totalBalance = accounts.reduce((sum, account) => sum + account.balance, 0);
+  $('account-count').textContent = `${bankCount} bank account${bankCount === 1 ? '' : 's'} · ${cashCount} cash wallet${cashCount === 1 ? '' : 's'}`;
+  $('wallet-balance').textContent = inr(totalBalance);
+  $('account-overview').innerHTML = accounts
+    .map((account) => `<div class="account-card">
+      <div class="account-card-head">
+       <span class="account-kind">${account.type === 'cash' ? 'CASH' : 'BANK'}</span>
+       <b>${esc(account.name)}</b>
+      </div>
+      <strong>${inr(account.balance)}</strong>
+      <div class="account-card-totals">
+       <span>Received <b>${inr(account.received)}</b></span>
+       <span>Paid <b>${inr(account.spent)}</b></span>
+      </div>
+     </div>`)
+    .join('') || '<p class="mute">Add your bank accounts and cash wallet in Settings to start tracking balances.</p>';
+  const unassignedExpenses = s.items.filter((item) => !item.account_id);
+  const unassignedIncomes = s.incomes.filter((item) => !item.account_id);
+  const unassignedCount = unassignedExpenses.length + unassignedIncomes.length;
+  const unassignedTotal =
+    unassignedExpenses.reduce((sum, item) => sum + item.amt, 0) +
+    unassignedIncomes.reduce((sum, item) => sum + item.amt, 0);
+  $('account-unassigned').textContent = unassignedCount
+    ? `${unassignedCount} historical transaction${unassignedCount === 1 ? '' : 's'} (${inr(unassignedTotal)} total) ${unassignedCount === 1 ? 'is' : 'are'} not assigned to an account and ${unassignedCount === 1 ? 'does' : 'do'} not affect these balances.`
+    : '';
+}
+
+function renderAccountManager() {
+  const s = getState();
+  const accounts = getAccountBalances(s.accounts, s.items, s.incomes);
+  $('account-manage-list').innerHTML = accounts.map((account) => {
+    const inUse = s.items.some((item) => item.account_id === account.id) ||
+      s.incomes.some((item) => item.account_id === account.id) ||
+      s.recurring.some((rule) => rule.account_id === account.id);
+    return `<div class="account-manage-row">
+      <div class="account-manage-fields">
+       <label class="visually-hidden" for="account-name-${esc(account.id)}">Account name</label>
+       <input id="account-name-${esc(account.id)}" type="text" maxlength="50" value="${esc(account.name)}" data-account-name="${esc(account.id)}" aria-label="Account name">
+       <label class="visually-hidden" for="account-balance-${esc(account.id)}">Starting balance</label>
+       <input id="account-balance-${esc(account.id)}" type="number" min="0" step="any" value="${account.opening_balance}" data-account-opening="${esc(account.id)}" aria-label="Starting balance for ${esc(account.name)}">
+      </div>
+      <div class="account-manage-summary">
+       <b>${inr(account.balance)} current</b>
+       <span class="mute">${account.type === 'cash' ? 'Cash' : 'Bank'} · received ${inr(account.received)} · paid ${inr(account.spent)}</span>
+      </div>
+      <button type="button" class="btn danger sm" data-account-del="${esc(account.id)}" ${inUse ? 'disabled title="Reassign its transactions and recurring rules first"' : ''}>Remove</button>
+     </div>`;
+  }).join('') || '<p class="mute">No accounts yet. Add a bank account or cash wallet below.</p>';
 }
 
 /** Modal helpers */
@@ -865,6 +964,7 @@ export function openExpenseModal(expense = null) {
   const mode = expense ? (expense.payment_mode || 'UPI') : (getPaymentModes()[0] || 'UPI');
   $('pm').innerHTML = modeOptionsHtml(mode);
   $('pm').value = mode;
+  syncAccountSelect('exp-account', expense?.account_id || '');
   $('dt').value = expense ? toDateInputValue(expense.t) : toDateInputValue();
   $('n').value = expense ? (expense.note || '') : '';
   $('sms-text').value = '';
@@ -885,6 +985,7 @@ export function openIncomeModal(income = null) {
   const mode = income ? (income.payment_mode || 'UPI') : (getPaymentModes()[0] || 'UPI');
   $('inc-pm').innerHTML = modeOptionsHtml(mode);
   $('inc-pm').value = mode;
+  syncAccountSelect('inc-account', income?.account_id || '');
   $('inc-dt').value = income ? toDateInputValue(income.t) : toDateInputValue();
   $('inc-note').value = income ? (income.note || '') : '';
   $('inc-sms-text').value = '';
@@ -904,6 +1005,7 @@ export function openRecurringModal(rule = null) {
   const mode = rule ? (rule.payment_mode || 'UPI') : (getPaymentModes()[0] || 'UPI');
   $('rec-pm').innerHTML = modeOptionsHtml(mode);
   $('rec-pm').value = mode;
+  syncAccountSelect('rec-account', rule?.account_id || '');
   $('rec-cad').value = rule ? rule.cadence : 'monthly';
   $('rec-date').value = rule ? rule.next_run_date : toDateInputValue();
   $('rec-note').value = rule ? (rule.note || '') : '';

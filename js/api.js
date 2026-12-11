@@ -37,6 +37,7 @@ function fsExpenseToItem(id, data) {
     category_id: data.categoryId || null,
     note: data.note || '',
     payment_mode: data.paymentMode || 'UPI',
+    account_id: data.accountId || null,
     t: Number(data.t),
     recurring_id: data.recurringId || null,
     createdAt: Number(data.createdAt) || Number(data.t) || Date.now()
@@ -51,9 +52,20 @@ function fsIncomeToItem(id, data) {
     payer: data.payer || data.source || 'Unknown',
     source: data.source || 'Salary',
     payment_mode: data.paymentMode || 'UPI',
+    account_id: data.accountId || null,
     note: data.note || '',
     t: Number(data.t),
     createdAt: Number(data.createdAt) || Number(data.t) || Date.now()
+  };
+}
+
+function fsAccountToItem(id, data) {
+  return {
+    id,
+    name: data.name || 'Account',
+    type: data.type === 'cash' ? 'cash' : 'bank',
+    opening_balance: Number(data.openingBalance) || 0,
+    createdAt: Number(data.createdAt) || Date.now()
   };
 }
 
@@ -77,6 +89,7 @@ function fsRecurringToItem(id, data) {
     amount: Number(data.amt),
     note: data.note || '',
     payment_mode: data.paymentMode || 'UPI',
+    account_id: data.accountId || null,
     cadence: data.cadence || 'monthly',
     day_of_month: Number(data.dayOfMonth) || 1,
     next_run_date: data.nextRunDate,
@@ -100,6 +113,7 @@ function persistCurrentCache(userId) {
     budget: s.budget,
     items: s.items,
     incomes: s.incomes,
+    accounts: s.accounts,
     categories: s.categories,
     paymentModes: s.paymentModes,
     budgets: s.budgets,
@@ -192,6 +206,7 @@ export async function flushQueue(userId) {
           categoryId: op.payload.category_id || null,
           note: op.payload.note || '',
           paymentMode: op.payload.payment_mode || 'UPI',
+          accountId: op.payload.account_id || null,
           t: Number(op.payload.t),
           recurringId: op.payload.recurring_id || null,
           clientId: op.payload.client_id,
@@ -205,6 +220,7 @@ export async function flushQueue(userId) {
           categoryId: op.payload.category_id || null,
           note: op.payload.note || '',
           paymentMode: op.payload.payment_mode || 'UPI',
+          accountId: op.payload.account_id || null,
           t: Number(op.payload.t),
           updatedAt: Date.now()
         });
@@ -216,6 +232,7 @@ export async function flushQueue(userId) {
           payer: op.payload.payer || op.payload.source || 'Unknown',
           source: op.payload.source,
           paymentMode: op.payload.payment_mode || 'UPI',
+          accountId: op.payload.account_id || null,
           note: op.payload.note || '',
           t: Number(op.payload.t),
           clientId: op.payload.client_id,
@@ -227,12 +244,29 @@ export async function flushQueue(userId) {
           payer: op.payload.payer || op.payload.source || 'Unknown',
           source: op.payload.source,
           paymentMode: op.payload.payment_mode || 'UPI',
+          accountId: op.payload.account_id || null,
           note: op.payload.note || '',
           t: Number(op.payload.t),
           updatedAt: Date.now()
         });
       } else if (op.type === 'delete_income') {
         await deleteDoc(doc(db, 'users', userId, 'incomes', op.payload.id));
+      } else if (op.type === 'set_account') {
+        await setDoc(doc(db, 'users', userId, 'accounts', op.payload.id), {
+          name: op.payload.name,
+          type: op.payload.type,
+          openingBalance: Number(op.payload.opening_balance),
+          createdAt: Number(op.payload.createdAt) || Date.now(),
+          updatedAt: Date.now()
+        });
+      } else if (op.type === 'update_account') {
+        await updateDoc(doc(db, 'users', userId, 'accounts', op.payload.id), {
+          name: op.payload.name,
+          openingBalance: Number(op.payload.opening_balance),
+          updatedAt: Date.now()
+        });
+      } else if (op.type === 'delete_account') {
+        await deleteDoc(doc(db, 'users', userId, 'accounts', op.payload.id));
       } else if (op.type === 'update_budget') {
         await updateDoc(doc(db, 'users', userId), {
           monthlyBudget: Number(op.payload.budget),
@@ -298,6 +332,7 @@ export async function processDueRecurring(userId) {
           categoryId: rule.category_id || null,
           note: rule.note || rule.category_name,
           paymentMode: rule.payment_mode || 'UPI',
+          accountId: rule.account_id || null,
           t: tMs,
           recurringId: rule.id,
           clientId: docId,
@@ -333,6 +368,7 @@ export async function loadUserData(user) {
       budget: Number(cached.budget) || 30000,
       items: Array.isArray(cached.items) ? cached.items : [],
       incomes: Array.isArray(cached.incomes) ? cached.incomes : [],
+      accounts: Array.isArray(cached.accounts) ? cached.accounts : [],
       categories: Array.isArray(cached.categories) && cached.categories.length
         ? cached.categories
         : DEFAULT_CATEGORIES.map((c) => ({ ...c })),
@@ -354,8 +390,8 @@ export async function loadUserData(user) {
     setState({ syncing: true, lastSyncError: '' });
     await flushQueue(userId);
 
-    const fetchAll = () =>
-      Promise.all([
+    const fetchAll = async () => {
+      const [profileSnap, categoriesSnap, expensesSnap, incomesSnap, budgetsSnap, recurringSnap] = await Promise.all([
         getDoc(doc(db, 'users', userId)),
         getDocs(collection(db, 'users', userId, 'categories')),
         getDocs(query(collection(db, 'users', userId, 'expenses'), orderBy('t', 'desc'))),
@@ -364,7 +400,18 @@ export async function loadUserData(user) {
         getDocs(query(collection(db, 'users', userId, 'recurring'), orderBy('nextRunDate', 'asc')))
       ]);
 
-    let [profSnap, catSnap, expSnap, incSnap, budSnap, recSnap] = await fetchAll();
+      let accountSnap = null;
+      try {
+        accountSnap = await getDocs(collection(db, 'users', userId, 'accounts'));
+      } catch (err) {
+        if (err?.code !== 'permission-denied') throw err;
+        setState({ lastSyncError: 'Update Firestore rules to enable account syncing. Your expenses and reports are still syncing.' });
+      }
+
+      return [profileSnap, categoriesSnap, expensesSnap, incomesSnap, accountSnap, budgetsSnap, recurringSnap];
+    };
+
+    let [profSnap, catSnap, expSnap, incSnap, accountSnap, budSnap, recSnap] = await fetchAll();
     await ensureBootstrap(db, user, profSnap, catSnap);
 
     const recurringList = recSnap.docs.map((d) => fsRecurringToItem(d.id, d.data()));
@@ -372,7 +419,7 @@ export async function loadUserData(user) {
 
     const autoPosted = await processDueRecurring(userId);
     if (autoPosted > 0) {
-      [profSnap, catSnap, expSnap, incSnap, budSnap, recSnap] = await fetchAll();
+      [profSnap, catSnap, expSnap, incSnap, accountSnap, budSnap, recSnap] = await fetchAll();
     }
 
     const profData = profSnap.exists() ? profSnap.data() : {};
@@ -397,6 +444,9 @@ export async function loadUserData(user) {
       paymentModes,
       items: expSnap.docs.map((d) => fsExpenseToItem(d.id, d.data())),
       incomes: incSnap.docs.map((d) => fsIncomeToItem(d.id, d.data())),
+      accounts: accountSnap
+        ? accountSnap.docs.map((d) => fsAccountToItem(d.id, d.data()))
+        : getState().accounts,
       budgets: budSnap.docs.map((d) => ({
         id: d.id,
         category_id: d.data().categoryId,
@@ -418,8 +468,126 @@ export async function loadUserData(user) {
   }
 }
 
+/** Add, edit, and remove user-owned money accounts. */
+export async function addAccount(userId, { name, type, opening_balance = 0 }) {
+  const cleanName = String(name || '').trim().slice(0, 50);
+  const balance = Number(opening_balance);
+  if (!cleanName) throw new Error('Enter an account name.');
+  if (!['bank', 'cash'].includes(type)) throw new Error('Choose a valid account type.');
+  if (String(opening_balance).trim() === '' || !Number.isFinite(balance) || balance < 0) {
+    throw new Error('Starting balance must be zero or more.');
+  }
+  const s = getState();
+  if (s.accounts.some((account) => account.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`An account named "${cleanName}" already exists.`);
+  }
+
+  const now = Date.now();
+  const account = { id: uid(), name: cleanName, type, opening_balance: balance, createdAt: now };
+  setState({ accounts: [...s.accounts, account] });
+  persistCurrentCache(userId);
+
+  const db = getDb();
+  if (!db || !navigator.onLine) {
+    enqueue(userId, { type: 'set_account', payload: account });
+    return { offline: true, account };
+  }
+  try {
+    await setDoc(doc(db, 'users', userId, 'accounts', account.id), {
+      name: account.name,
+      type: account.type,
+      openingBalance: account.opening_balance,
+      createdAt: now,
+      updatedAt: now
+    });
+    return { offline: false, account };
+  } catch (err) {
+    if (isNetworkError(err)) {
+      enqueue(userId, { type: 'set_account', payload: account });
+      return { offline: true, account };
+    }
+    setState({ accounts: getState().accounts.filter((item) => item.id !== account.id) });
+    persistCurrentCache(userId);
+    throw err;
+  }
+}
+
+export async function updateAccount(userId, accountId, { name, opening_balance }) {
+  const s = getState();
+  const previous = s.accounts.find((account) => account.id === accountId);
+  if (!previous) return null;
+  const cleanName = String(name || '').trim().slice(0, 50);
+  const balance = Number(opening_balance);
+  if (!cleanName) throw new Error('Enter an account name.');
+  if (String(opening_balance).trim() === '' || !Number.isFinite(balance) || balance < 0) {
+    throw new Error('Starting balance must be zero or more.');
+  }
+  if (s.accounts.some((account) => account.id !== accountId && account.name.toLowerCase() === cleanName.toLowerCase())) {
+    throw new Error(`An account named "${cleanName}" already exists.`);
+  }
+
+  const updated = { ...previous, name: cleanName, opening_balance: balance };
+  setState({ accounts: s.accounts.map((account) => account.id === accountId ? updated : account) });
+  persistCurrentCache(userId);
+
+  const db = getDb();
+  if (!db || !navigator.onLine) {
+    enqueue(userId, { type: 'update_account', payload: updated });
+    return { offline: true, account: updated };
+  }
+  try {
+    await updateDoc(doc(db, 'users', userId, 'accounts', accountId), {
+      name: updated.name,
+      openingBalance: updated.opening_balance,
+      updatedAt: Date.now()
+    });
+    return { offline: false, account: updated };
+  } catch (err) {
+    if (isNetworkError(err)) {
+      enqueue(userId, { type: 'update_account', payload: updated });
+      return { offline: true, account: updated };
+    }
+    setState({ accounts: getState().accounts.map((account) => account.id === accountId ? previous : account) });
+    persistCurrentCache(userId);
+    throw err;
+  }
+}
+
+export async function deleteAccount(userId, accountId) {
+  const s = getState();
+  const target = s.accounts.find((account) => account.id === accountId);
+  if (!target) return null;
+  if (
+    s.items.some((item) => item.account_id === accountId) ||
+    s.incomes.some((item) => item.account_id === accountId) ||
+    s.recurring.some((rule) => rule.account_id === accountId)
+  ) {
+    throw new Error('This account is used by transactions or recurring expenses. Reassign them before removing it.');
+  }
+
+  setState({ accounts: s.accounts.filter((account) => account.id !== accountId) });
+  persistCurrentCache(userId);
+  const db = getDb();
+  if (!db || !navigator.onLine) {
+    enqueue(userId, { type: 'delete_account', payload: { id: accountId } });
+    return target;
+  }
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'accounts', accountId));
+    return target;
+  } catch (err) {
+    if (isNetworkError(err)) {
+      enqueue(userId, { type: 'delete_account', payload: { id: accountId } });
+      return target;
+    }
+    setState({ accounts: [...getState().accounts, target] });
+    persistCurrentCache(userId);
+    throw err;
+  }
+}
+
 /** Add or restore an expense (supports Undo delete with deterministic clientId doc ID). */
-export async function addExpense(userId, { amt, cat, note, payment_mode = 'UPI', t = Date.now(), client_id = uid() }) {
+export async function addExpense(userId, { amt, cat, note, payment_mode = 'UPI', account_id = null, t = Date.now(), client_id = uid() }) {
   const s = getState();
   const matchedCat = s.categories.find((c) => c.name === cat);
   const now = Date.now();
@@ -431,6 +599,7 @@ export async function addExpense(userId, { amt, cat, note, payment_mode = 'UPI',
     category_id: matchedCat?.id || null,
     note: (note || '').trim(),
     payment_mode: payment_mode || 'UPI',
+    account_id: account_id || null,
     t: Number(t),
     recurring_id: null,
     createdAt: now
@@ -452,6 +621,7 @@ export async function addExpense(userId, { amt, cat, note, payment_mode = 'UPI',
       categoryId: localItem.category_id,
       note: localItem.note,
       paymentMode: localItem.payment_mode,
+      accountId: localItem.account_id,
       t: localItem.t,
       recurringId: null,
       clientId: client_id,
@@ -471,7 +641,7 @@ export async function addExpense(userId, { amt, cat, note, payment_mode = 'UPI',
 }
 
 /** Update an existing expense optimistically and sync to Firestore. */
-export async function updateExpense(userId, expenseId, { amt, cat, note, payment_mode, t }) {
+export async function updateExpense(userId, expenseId, { amt, cat, note, payment_mode, account_id, t }) {
   const s = getState();
   const prev = s.items.find((x) => String(x.id) === String(expenseId));
   if (!prev) return null;
@@ -484,6 +654,7 @@ export async function updateExpense(userId, expenseId, { amt, cat, note, payment
     category_id: matchedCat?.id || null,
     note: (note || '').trim(),
     payment_mode: payment_mode || 'UPI',
+    account_id: account_id || null,
     t: Number(t) || prev.t
   };
 
@@ -505,6 +676,7 @@ export async function updateExpense(userId, expenseId, { amt, cat, note, payment
       categoryId: updated.category_id,
       note: updated.note,
       paymentMode: updated.payment_mode,
+      accountId: updated.account_id,
       t: updated.t,
       updatedAt: Date.now()
     });
@@ -552,7 +724,7 @@ export async function deleteExpense(userId, expenseId) {
 }
 
 /** Income / Money Received CRUD */
-export async function addIncome(userId, { amt, payer, source, payment_mode = 'UPI', note = '', t = Date.now(), client_id = uid() }) {
+export async function addIncome(userId, { amt, payer, source, payment_mode = 'UPI', account_id = null, note = '', t = Date.now(), client_id = uid() }) {
   const s = getState();
   const now = Date.now();
   const cleanSource = (source || 'Salary').trim();
@@ -564,6 +736,7 @@ export async function addIncome(userId, { amt, payer, source, payment_mode = 'UP
     payer: cleanPayer,
     source: cleanSource,
     payment_mode: payment_mode || 'UPI',
+    account_id: account_id || null,
     note: note.trim(),
     t: Number(t),
     createdAt: now
@@ -584,6 +757,7 @@ export async function addIncome(userId, { amt, payer, source, payment_mode = 'UP
       payer: localItem.payer,
       source: localItem.source,
       paymentMode: localItem.payment_mode,
+      accountId: localItem.account_id,
       note: localItem.note,
       t: localItem.t,
       clientId: client_id,
@@ -602,7 +776,7 @@ export async function addIncome(userId, { amt, payer, source, payment_mode = 'UP
 }
 
 /** Update an existing received money / income entry. */
-export async function updateIncome(userId, incomeId, { amt, payer, source, payment_mode, note, t }) {
+export async function updateIncome(userId, incomeId, { amt, payer, source, payment_mode, account_id, note, t }) {
   const s = getState();
   const prev = s.incomes.find((x) => String(x.id) === String(incomeId));
   if (!prev) return null;
@@ -615,6 +789,7 @@ export async function updateIncome(userId, incomeId, { amt, payer, source, payme
     payer: cleanPayer,
     source: cleanSource,
     payment_mode: payment_mode || prev.payment_mode || 'UPI',
+    account_id: account_id || null,
     note: (note || '').trim(),
     t: Number(t) || prev.t
   };
@@ -636,6 +811,7 @@ export async function updateIncome(userId, incomeId, { amt, payer, source, payme
       payer: updated.payer,
       source: updated.source,
       paymentMode: updated.payment_mode,
+      accountId: updated.account_id,
       note: updated.note,
       t: updated.t,
       updatedAt: Date.now()
@@ -816,7 +992,7 @@ export async function deleteCategory(userId, categoryId) {
 }
 
 /** Recurring rules CRUD */
-export async function addRecurringRule(userId, { amt, cat, note, payment_mode, cadence, next_run_date }) {
+export async function addRecurringRule(userId, { amt, cat, note, payment_mode, account_id, cadence, next_run_date }) {
   const db = getDb();
   if (!db) throw new Error('Connect Firebase to manage recurring expenses.');
   const s = getState();
@@ -831,6 +1007,7 @@ export async function addRecurringRule(userId, { amt, cat, note, payment_mode, c
     amt: Number(amt),
     note: (note || '').trim(),
     paymentMode: payment_mode || 'UPI',
+    accountId: account_id || null,
     cadence,
     dayOfMonth,
     nextRunDate: next_run_date,
@@ -846,6 +1023,7 @@ export async function addRecurringRule(userId, { amt, cat, note, payment_mode, c
     amount: Number(amt),
     note: (note || '').trim(),
     payment_mode: payment_mode || 'UPI',
+    account_id: account_id || null,
     cadence,
     day_of_month: dayOfMonth,
     next_run_date,
@@ -926,7 +1104,7 @@ export async function renamePaymentMode(userId, oldName, newName) {
   await batch.commit();
 }
 
-export async function updateRecurringRule(userId, ruleId, { amt, cat, note, payment_mode, cadence, next_run_date }) {
+export async function updateRecurringRule(userId, ruleId, { amt, cat, note, payment_mode, account_id, cadence, next_run_date }) {
   const db = getDb();
   if (!db) throw new Error('Connect Firebase to manage recurring expenses.');
   const s = getState();
@@ -941,6 +1119,7 @@ export async function updateRecurringRule(userId, ruleId, { amt, cat, note, paym
     amt: Number(amt),
     note: cleanNote,
     paymentMode: mode,
+    accountId: account_id || null,
     cadence,
     dayOfMonth,
     nextRunDate: next_run_date
@@ -956,6 +1135,7 @@ export async function updateRecurringRule(userId, ruleId, { amt, cat, note, paym
             amount: Number(amt),
             note: cleanNote,
             payment_mode: mode,
+            account_id: account_id || null,
             cadence,
             day_of_month: dayOfMonth,
             next_run_date
@@ -985,7 +1165,7 @@ export async function deleteRecurringRule(userId, ruleId) {
 }
 
 /** Bulk import mapped CSV expenses and received-income rows. */
-export async function importCsvTransactions(userId, mappedRows) {
+export async function importCsvTransactions(userId, mappedRows, accountId) {
   const s = getState();
   const catMap = Object.fromEntries(s.categories.map((c) => [c.name.toLowerCase(), c]));
   const fallbackCat = s.categories.find((c) => c.name === 'Other') || s.categories[0];
@@ -999,6 +1179,7 @@ export async function importCsvTransactions(userId, mappedRows) {
         payer: row.payer || row.note || 'Unknown',
         source: row.source || 'Bank statement',
         payment_mode: row.payment_mode || 'UPI',
+        account_id: accountId || null,
         note: row.note || 'CSV import',
         t: row.t || Date.now()
       });
@@ -1010,6 +1191,7 @@ export async function importCsvTransactions(userId, mappedRows) {
         cat: catObj?.name || 'Other',
         note: row.note || 'CSV import',
         payment_mode: row.payment_mode || 'UPI',
+        account_id: accountId || null,
         t: row.t || Date.now()
       });
       imported.expenses++;

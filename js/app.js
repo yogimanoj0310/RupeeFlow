@@ -2,10 +2,12 @@
  * Application entry point: theme, Firebase auth gate, offline sync, PWA SW, and all UI events.
  */
 import {
+  addAccount,
   addExpense,
   addIncome,
   addRecurringRule,
   deleteCategory,
+  deleteAccount,
   deleteExpense,
   deleteIncome,
   deleteRecurringRule,
@@ -19,6 +21,7 @@ import {
   savePaymentModes,
   toggleRecurringRule,
   updateBudget,
+  updateAccount,
   updateExpense,
   updateIncome,
   updateRecurringRule
@@ -211,10 +214,45 @@ function initFooterGlowInteraction() {
   });
 }
 
+function initScrollCardStack() {
+  const cards = [...document.querySelectorAll('#app-shell .card')];
+  if (!cards.length || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!('IntersectionObserver' in window)) return;
+
+  cards.forEach((card) => {
+    const siblings = [...card.parentElement.children].filter((element) => element.classList.contains('card'));
+    const stackIndex = siblings.indexOf(card);
+    card.classList.add('scroll-stack-card');
+    card.style.setProperty('--scroll-stack-delay', `${Math.min(stackIndex, 4) * 65}ms`);
+  });
+
+  const observer = new IntersectionObserver((entries, currentObserver) => {
+    entries.forEach((entry) => {
+      if (!entry.isIntersecting) return;
+      const card = entry.target;
+      card.classList.add('scroll-stack-visible');
+      const clearDelay = (event) => {
+        if (event.target !== card || event.propertyName !== 'transform') return;
+        card.style.removeProperty('--scroll-stack-delay');
+        card.removeEventListener('transitionend', clearDelay);
+      };
+      card.addEventListener('transitionend', clearDelay);
+      window.setTimeout(() => {
+        card.style.removeProperty('--scroll-stack-delay');
+        card.removeEventListener('transitionend', clearDelay);
+      }, 1100);
+      currentObserver.unobserve(card);
+    });
+  }, { threshold: 0.12, rootMargin: '0px 0px -36px 0px' });
+
+  cards.forEach((card) => observer.observe(card));
+}
+
 initSidebarMenu();
 initMobileHeaderMenu();
 initAmbientIconInteraction();
 initFooterGlowInteraction();
+initScrollCardStack();
 initTheme();
 subscribe(() => renderApp());
 
@@ -330,13 +368,18 @@ window.addEventListener('hashchange', syncRouteFromHash);
 syncRouteFromHash();
 
 // Auth handlers
-async function showAuthTransition(title) {
+function beginAuthTransition(title) {
   const overlay = $('auth-loading');
   overlay.querySelector('[data-auth-loading-title]').textContent = title;
   overlay.dataset.owner = 'transition';
   overlay.hidden = false;
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   return performance.now();
+}
+
+async function showAuthTransition(title) {
+  const startedAt = beginAuthTransition(title);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  return startedAt;
 }
 
 async function hideAuthTransition(startedAt) {
@@ -366,7 +409,8 @@ $('auth-google').onclick = async () => {
   btn.disabled = true;
   btn.classList.add('is-loading');
   btn.setAttribute('aria-busy', 'true');
-  const transitionStartedAt = await showAuthTransition('Signing in with Google…');
+  // Invoke signInWithGoogle() synchronously inside the click handler so popup blockers allow OAuth.
+  const transitionStartedAt = beginAuthTransition('Signing in with Google…');
   try {
     await signInWithGoogle();
   } catch (err) {
@@ -510,6 +554,7 @@ async function handleExpenseActionClick(e) {
               cat: removed.cat,
               note: removed.note,
               payment_mode: removed.payment_mode,
+              account_id: removed.account_id,
               t: removed.t,
               client_id: removed.client_id
             });
@@ -584,9 +629,14 @@ $('exp-form').onsubmit = async (e) => {
     amt,
     cat: $('c').value,
     payment_mode: $('pm').value,
+    account_id: $('exp-account').value,
     note: $('n').value.trim(),
     t: fromDateInputValue($('dt').value)
   };
+  if (!payload.account_id) {
+    showToast('Add a bank or cash account in Settings before saving this expense.');
+    return;
+  }
 
   $('sv').disabled = true;
   try {
@@ -649,9 +699,14 @@ $('inc-form').onsubmit = async (e) => {
     payer,
     source,
     payment_mode: $('inc-pm').value,
+    account_id: $('inc-account').value,
     note: $('inc-note').value.trim(),
     t: fromDateInputValue($('inc-dt').value)
   };
+  if (!payload.account_id) {
+    showToast('Add a bank or cash account in Settings before saving this payment.');
+    return;
+  }
 
   $('inc-sv').disabled = true;
   try {
@@ -727,6 +782,7 @@ async function handleReceivedActionClick(e) {
               payer: removed.payer,
               source: removed.source,
               payment_mode: removed.payment_mode,
+              account_id: removed.account_id,
               note: removed.note,
               t: removed.t,
               client_id: removed.client_id
@@ -786,6 +842,7 @@ async function handleInlineModeChange(e) {
         cat: rule.category_name,
         note: rule.note,
         payment_mode: recSel.value,
+        account_id: rule.account_id,
         cadence: rule.cadence,
         next_run_date: rule.next_run_date
       });
@@ -859,6 +916,71 @@ $('pm-manage-list').onclick = async (e) => {
   }
 };
 
+// Bank and cash account manager
+$('account-add-form').onsubmit = async (e) => {
+  e.preventDefault();
+  const user = getState().user;
+  if (!user) return;
+  const name = $('account-name').value.trim();
+  const type = $('account-type').value;
+  const opening_balance = Number($('account-opening').value);
+  if (!name) { $('account-name').focus(); return; }
+  if (!$('account-opening').value.trim() || !Number.isFinite(opening_balance) || opening_balance < 0) {
+    $('account-opening').focus();
+    return;
+  }
+  $('account-add-btn').disabled = true;
+  try {
+    const result = await addAccount(user.uid, { name, type, opening_balance });
+    $('account-add-form').reset();
+    $('account-opening').value = '0';
+    showToast(result.offline ? 'Account saved offline — will sync when connected.' : `Added ${type === 'cash' ? 'cash wallet' : 'bank account'} "${name}".`);
+  } catch (err) {
+    showToast(err.message || 'Could not add account.');
+  } finally {
+    $('account-add-btn').disabled = false;
+  }
+};
+
+$('account-manage-list').onchange = async (e) => {
+  const input = e.target.closest('[data-account-name], [data-account-opening]');
+  const user = getState().user;
+  if (!input || !user) return;
+  const accountId = input.dataset.accountName || input.dataset.accountOpening;
+  const account = getState().accounts.find((item) => item.id === accountId);
+  if (!account) return;
+  const row = input.closest('.account-manage-row');
+  const name = row.querySelector('[data-account-name]').value.trim();
+  const openingInput = row.querySelector('[data-account-opening]');
+  const opening_balance = Number(openingInput.value);
+  if (!openingInput.value.trim()) {
+    showToast('Starting balance must be zero or more.');
+    renderApp();
+    return;
+  }
+  try {
+    const result = await updateAccount(user.uid, accountId, { name, opening_balance });
+    showToast(result?.offline ? 'Account changes saved offline.' : 'Account updated.');
+  } catch (err) {
+    renderApp();
+    showToast(err.message || 'Could not update account.');
+  }
+};
+
+$('account-manage-list').onclick = async (e) => {
+  const button = e.target.closest('[data-account-del]');
+  const user = getState().user;
+  if (!button || !user) return;
+  const account = getState().accounts.find((item) => item.id === button.dataset.accountDel);
+  if (!account || !window.confirm(`Remove "${account.name}"?`)) return;
+  try {
+    await deleteAccount(user.uid, account.id);
+    showToast(`Removed account "${account.name}".`);
+  } catch (err) {
+    showToast(err.message || 'Could not remove account.');
+  }
+};
+
 // Budget, Income & Recurring page actions
 $('cat-budgets-list').onchange = async (e) => {
   const input = e.target.closest('[data-cat-budget]');
@@ -886,10 +1008,15 @@ $('rec-form').onsubmit = async (e) => {
     amt,
     cat: $('rec-cat').value,
     payment_mode: $('rec-pm').value,
+    account_id: $('rec-account').value,
     cadence: $('rec-cad').value,
     next_run_date: $('rec-date').value,
     note
   };
+  if (!payload.account_id) {
+    showToast('Add a bank or cash account in Settings before saving this recurring expense.');
+    return;
+  }
 
   $('rec-sv').disabled = true;
   try {
@@ -1138,10 +1265,15 @@ $('csv-form').onsubmit = async (e) => {
     showToast('No valid transactions found. Check the selected amount and date columns.');
     return;
   }
+  const accountId = $('csv-account').value;
+  if (!accountId) {
+    showToast('Add a bank or cash account in Settings before importing transactions.');
+    return;
+  }
 
   $('csv-sv').disabled = true;
   try {
-    const imported = await importCsvTransactions(user.uid, parsed.transactions);
+    const imported = await importCsvTransactions(user.uid, parsed.transactions, accountId);
     $('csv-dlg').close();
     const summary = `Imported ${imported.expenses} expenses and ${imported.incomes} received transactions.`;
     const skipped = parsed.skippedRows

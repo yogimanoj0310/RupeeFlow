@@ -74,6 +74,7 @@ const state = {
   budget: 30000,
   items: [],
   incomes: [],
+  accounts: [],
   categories: DEFAULT_CATEGORIES.map((c) => ({ ...c })),
   paymentModes: [...PAYMENT_MODES],
   budgets: [],
@@ -114,6 +115,32 @@ const listeners = new Set();
 
 export function getState() {
   return state;
+}
+
+export function getAccountBalances(accounts, expenses, incomes) {
+  return accounts.map((account) => {
+    const accountExpenses = expenses.filter((item) => item.account_id === account.id);
+    const accountIncomes = incomes.filter((item) => item.account_id === account.id);
+    const spent = accountExpenses.reduce((sum, item) => sum + (Number(item.amt) || 0), 0);
+    const received = accountIncomes.reduce((sum, item) => sum + (Number(item.amt) || 0), 0);
+    const openingBalance = Number(account.opening_balance) || 0;
+    return {
+      ...account,
+      spent,
+      received,
+      balance: openingBalance + received - spent
+    };
+  });
+}
+
+export function getTotalPocketBalance(accounts, expenses, incomes) {
+  const openingBalance = accounts.reduce(
+    (sum, account) => sum + (Number(account.opening_balance) || 0),
+    0
+  );
+  const received = incomes.reduce((sum, item) => sum + (Number(item.amt) || 0), 0);
+  const spent = expenses.reduce((sum, item) => sum + (Number(item.amt) || 0), 0);
+  return openingBalance + received - spent;
 }
 
 export function setState(patch) {

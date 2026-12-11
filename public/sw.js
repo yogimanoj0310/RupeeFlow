@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rupeeflow-v2';
+const CACHE_NAME = 'rupeeflow-v3';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -30,9 +30,10 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Never intercept Supabase API/Auth, Vite dev HMR, or cross-origin requests.
+  // Never intercept Firebase Hosting/Auth reserved routes, Vite dev HMR, or cross-origin requests.
   if (
     url.origin !== self.location.origin ||
+    url.pathname.startsWith('/__/') ||
     url.pathname.startsWith('/@') ||
     url.pathname.startsWith('/node_modules/')
   ) {

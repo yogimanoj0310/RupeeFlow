@@ -29,6 +29,7 @@ rules_version = '2';
 //   - categoryId: string | null (required)
 //   - note: string (required, 0..160 chars)
 //   - paymentMode: string (required, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - accountId: string | null (optional) - account used for the transaction
 //   - t: number (required, > 0)
 //   - recurringId: string | null (required)
 //   - clientId: string (required, 1..120 chars, immutable on update)
@@ -41,6 +42,7 @@ rules_version = '2';
 //   - payer: string (optional for legacy docs, 1..80 chars) - who paid you
 //   - source: string (required, 1..80 chars) - salary, freelance, refund, etc.
 //   - paymentMode: string (optional for legacy docs, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - accountId: string | null (optional) - account receiving the money
 //   - note: string (required, 0..160 chars)
 //   - t: number (required, > 0)
 //   - clientId: string (required, 1..120 chars, immutable on update)
@@ -61,12 +63,16 @@ rules_version = '2';
 //   - amt: number (required, > 0)
 //   - note: string (required, 1..160 chars)
 //   - paymentMode: string (required, 'UPI' | 'Cash' | 'Card' | 'Net banking')
+//   - accountId: string | null (optional) - account charged when the expense posts
 //   - cadence: string (required, 'daily' | 'weekly' | 'monthly' | 'yearly')
 //   - dayOfMonth: number (required, 1..31)
 //   - nextRunDate: string (required, YYYY-MM-DD)
 //   - lastRunDate: string | null (required)
 //   - active: bool (required)
 //   - createdAt: number (required, immutable on update)
+//
+// Collection: users/{userId}/accounts/{accountId}
+// Fields: name, type ('bank' | 'cash'), openingBalance, createdAt, updatedAt
 // ===============================================================
 
 service cloud.firestore {
@@ -86,6 +92,10 @@ service cloud.firestore {
 
     function isOwner(userId) {
       return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && request.auth.uid == '5Dr3M4fXpqgeRzRBoPiLwuNmqYi2';
     }
 
     function hasRequiredFields(fields) {
@@ -154,12 +164,13 @@ service cloud.firestore {
 
     function isValidExpense(d) {
       return hasRequiredFields(['amt', 'cat', 'categoryId', 'note', 'paymentMode', 't', 'recurringId', 'clientId', 'createdAt', 'updatedAt'])
-        && hasOnlyAllowedFields(['amt', 'cat', 'categoryId', 'note', 'paymentMode', 't', 'recurringId', 'clientId', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['amt', 'cat', 'categoryId', 'note', 'paymentMode', 'accountId', 't', 'recurringId', 'clientId', 'createdAt', 'updatedAt'])
         && isPositiveNum(d.amt)
         && validStr(d.cat, 1, 40)
         && validNullableStr(d.categoryId, 1, 120)
         && validStr(d.note, 0, 160)
         && isValidPaymentMode(d.paymentMode)
+        && (!('accountId' in d) || validNullableStr(d.accountId, 1, 120))
         && isPositiveNum(d.t)
         && validNullableStr(d.recurringId, 1, 120)
         && validStr(d.clientId, 1, 120)
@@ -169,11 +180,12 @@ service cloud.firestore {
 
     function isValidIncome(d) {
       return hasRequiredFields(['amt', 'source', 'note', 't', 'clientId', 'createdAt'])
-        && hasOnlyAllowedFields(['amt', 'payer', 'source', 'paymentMode', 'note', 't', 'clientId', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['amt', 'payer', 'source', 'paymentMode', 'accountId', 'note', 't', 'clientId', 'createdAt', 'updatedAt'])
         && isPositiveNum(d.amt)
         && (!('payer' in d) || validStr(d.payer, 1, 80))
         && validStr(d.source, 1, 80)
         && (!('paymentMode' in d) || isValidPaymentMode(d.paymentMode))
+        && (!('accountId' in d) || validNullableStr(d.accountId, 1, 120))
         && validStr(d.note, 0, 160)
         && isPositiveNum(d.t)
         && validStr(d.clientId, 1, 120)
@@ -192,12 +204,13 @@ service cloud.firestore {
 
     function isValidRecurring(d) {
       return hasRequiredFields(['categoryId', 'categoryName', 'amt', 'note', 'paymentMode', 'cadence', 'dayOfMonth', 'nextRunDate', 'lastRunDate', 'active', 'createdAt'])
-        && hasOnlyAllowedFields(['categoryId', 'categoryName', 'amt', 'note', 'paymentMode', 'cadence', 'dayOfMonth', 'nextRunDate', 'lastRunDate', 'active', 'createdAt'])
+        && hasOnlyAllowedFields(['categoryId', 'categoryName', 'amt', 'note', 'paymentMode', 'accountId', 'cadence', 'dayOfMonth', 'nextRunDate', 'lastRunDate', 'active', 'createdAt'])
         && validNullableStr(d.categoryId, 1, 120)
         && validStr(d.categoryName, 1, 40)
         && isPositiveNum(d.amt)
         && validStr(d.note, 1, 160)
         && isValidPaymentMode(d.paymentMode)
+        && (!('accountId' in d) || validNullableStr(d.accountId, 1, 120))
         && d.cadence in ['daily', 'weekly', 'monthly', 'yearly']
         && d.dayOfMonth is number && d.dayOfMonth >= 1 && d.dayOfMonth <= 31
         && isValidDateStr(d.nextRunDate)
@@ -206,54 +219,72 @@ service cloud.firestore {
         && isPositiveNum(d.createdAt);
     }
 
+    function isValidAccount(d) {
+      return hasRequiredFields(['name', 'type', 'openingBalance', 'createdAt', 'updatedAt'])
+        && hasOnlyAllowedFields(['name', 'type', 'openingBalance', 'createdAt', 'updatedAt'])
+        && validStr(d.name, 1, 50)
+        && d.type in ['bank', 'cash']
+        && d.openingBalance is number && d.openingBalance >= 0
+        && isPositiveNum(d.createdAt)
+        && isPositiveNum(d.updatedAt);
+    }
+
     // ---------------------------------------------------------------
     // User-scoped Collections
     // ---------------------------------------------------------------
     match /users/{userId} {
-      allow read: if isOwner(userId);
+      allow read: if isOwner(userId) || isAdmin();
       allow create: if isOwner(userId) && isValidProfile(request.resource.data);
       allow update: if isOwner(userId) && isValidProfile(request.resource.data)
         && areImmutableFieldsUnchanged(['createdAt']);
-      allow delete: if isOwner(userId);
+      allow delete: if isOwner(userId) || isAdmin();
 
       match /categories/{categoryId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidCategory(request.resource.data);
         allow update: if isOwner(userId) && isValidCategory(request.resource.data)
           && areImmutableFieldsUnchanged(['createdAt', 'isDefault']);
-        allow delete: if isOwner(userId) && resource.data.isDefault == false;
+        allow delete: if isAdmin() || (isOwner(userId) && resource.data.isDefault == false);
       }
 
       match /expenses/{expenseId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidExpense(request.resource.data);
         allow update: if isOwner(userId) && isValidExpense(request.resource.data)
           && areImmutableFieldsUnchanged(['createdAt', 'clientId']);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || isAdmin();
       }
 
       match /incomes/{incomeId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidIncome(request.resource.data);
         allow update: if isOwner(userId) && isValidIncome(request.resource.data)
           && areImmutableFieldsUnchanged(['createdAt', 'clientId']);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || isAdmin();
       }
 
       match /budgets/{budgetId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidBudget(request.resource.data);
         allow update: if isOwner(userId) && isValidBudget(request.resource.data)
           && areImmutableFieldsUnchanged(['categoryId', 'month']);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || isAdmin();
       }
 
       match /recurring/{ruleId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) || isAdmin();
         allow create: if isOwner(userId) && isValidRecurring(request.resource.data);
         allow update: if isOwner(userId) && isValidRecurring(request.resource.data)
           && areImmutableFieldsUnchanged(['createdAt']);
-        allow delete: if isOwner(userId);
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+
+      match /accounts/{accountId} {
+        allow read: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidAccount(request.resource.data);
+        allow update: if isOwner(userId) && isValidAccount(request.resource.data)
+          && areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId) || isAdmin();
       }
     }
   }
